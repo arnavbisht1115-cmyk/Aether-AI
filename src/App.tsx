@@ -8,7 +8,7 @@ const makeChat=():Chat=>({id:crypto.randomUUID(),title:"New conversation",messag
 function load():Chat[]{try{const v=JSON.parse(localStorage.getItem("aether.chats")||"[]");return Array.isArray(v)&&v.length?v:[makeChat()]}catch{return [makeChat()]}}
 export default function App(){
  const [chats,setChats]=useState<Chat[]>(load),[active,setActive]=useState(""),[prompt,setPrompt]=useState(""),[model,setModel]=useState(models[0]),[research,setResearch]=useState(false),[busy,setBusy]=useState(false),[sidebar,setSidebar]=useState(true),[settings,setSettings]=useState(false),[status,setStatus]=useState("Connecting…"),[copied,setCopied]=useState(-1);
- const end=useRef<HTMLDivElement>(null);const current=chats.find(c=>c.id===active)||chats[0];
+ const end=useRef<HTMLDivElement>(null);const current=chats.find(c=>c.id===active)||chats[0]||makeChat();
  useEffect(()=>{if(!active&&chats[0])setActive(chats[0].id)},[active,chats]);
  useEffect(()=>{localStorage.setItem("aether.chats",JSON.stringify(chats))},[chats]);
  useEffect(()=>{fetch("/api/health").then(r=>r.json()).then(d=>setStatus(d.mode==="live"?"Provider ready":"No provider key configured")).catch(()=>setStatus("Backend not connected"))},[]);

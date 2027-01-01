@@ -1,0 +1,61 @@
+# Aether AI
+
+A mobile-first multi-model AI workspace. The frontend is React + TypeScript + Vite; the API runs in a Cloudflare Worker.
+
+## Included
+- Responsive chat UI with local conversation history.
+- Automatic task-aware provider ordering and manual provider selection.
+- Gemini, Anthropic Claude, OpenAI and xAI Grok adapters.
+- Optional OpenAI-compatible gateway support.
+- API keys remain server-side as Worker secrets.
+
+## Run locally
+Requires Node.js 20+.
+
+```bash
+npm install
+npm run dev
+```
+
+For a local full-stack Worker preview:
+```bash
+npm run build
+npx wrangler dev
+```
+
+## Configure provider keys
+Authenticate Wrangler, then add one or more secrets:
+```bash
+npx wrangler login
+npx wrangler secret put GEMINI_API_KEY
+npx wrangler secret put OPENAI_API_KEY
+npx wrangler secret put ANTHROPIC_API_KEY
+npx wrangler secret put GROK_API_KEY
+```
+You do not need to configure all providers. Never commit keys to GitHub or put them in frontend code.
+
+Optional model overrides can be set in `wrangler.toml`:
+- `GEMINI_MODEL`
+- `OPENAI_MODEL`
+- `ANTHROPIC_MODEL`
+- `GROK_MODEL`
+
+## Deploy
+```bash
+npm run deploy
+```
+
+Cloudflare's free plan can host the app within its limits, but third-party model inference is not automatically free. Provider free tiers have their own quotas and can change.
+
+## Current limitations
+- Research mode is a request flag/UI affordance only; Obscura is not connected yet.
+- Pi agent runtime is not connected yet.
+- Chat history is stored in browser localStorage, not synced between devices.
+- No user authentication or rate limiting yet. Add both before public launch.
+- Routing is heuristic, not benchmark-based.
+
+## Roadmap
+1. Secure user accounts, durable chat storage and per-user provider settings.
+2. Obscura research bridge with source extraction and citations.
+3. Pi-based agent/tool runtime with explicit approval for consequential actions.
+4. Provider health, quota and latency-aware routing.

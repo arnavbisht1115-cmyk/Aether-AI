@@ -31,7 +31,7 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
  if(env.GEMINI_API_KEY)candidates.push({id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"});
  if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
  if(env.GROQ_API_KEY)candidates.push({id:"groq",label:"Groq fallback",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",base:"https://api.groq.com/openai/v1"});
- const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates.filter(p=>p.id!=="qwen-groq");
+ const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"):candidates.filter(p=>p.id!=="qwen-groq");
  if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
  const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){

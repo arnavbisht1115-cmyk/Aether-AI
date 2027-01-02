@@ -3,15 +3,15 @@ export interface Env {
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
-async function readAgnesResponse(response:Response):Promise<any>{
+async function readProviderResponse(response:Response):Promise<any>{
  const raw=await response.text();
  let data:any=null;
  try{data=JSON.parse(raw)}catch{
   const detail=raw.trim().slice(0,240)||"empty response";
-  if(response.status===1015||/error code:\s*1015/i.test(detail))throw new Error("Agnes/Cloudflare rate limit (1015). The provider returned a non-JSON response.");
-  throw new Error("Agnes returned a non-JSON response (HTTP "+response.status+"): "+detail);
+  if(response.status===1015||/error code:\s*1015/i.test(detail))throw new Error("Provider/Cloudflare rate limit (1015). The provider returned a non-JSON response.");
+  throw new Error("Provider returned a non-JSON response (HTTP "+response.status+"): "+detail);
  }
- if(!response.ok)throw new Error(data?.error?.message||data?.detail||data?.message||("Agnes returned HTTP "+response.status));
+ if(!response.ok)throw new Error(data?.error?.message||data?.detail||data?.message||("Provider returned HTTP "+response.status));
  return data;
 }
 function taskOf(s:string){s=s.toLowerCase();if(/research|latest|current|today|sources|web|compare/.test(s))return"research";if(/code|debug|typescript|python|program|repository|github|build (an? )?(app|website|web app|site)|create (an? )?(app|website|web app|site)|develop (an? )?(app|website|web app|site)/.test(s))return"coding";return"general"}
@@ -111,26 +111,25 @@ export class BackgroundJob {
     if(selected==="ltx"||selected==="wan"){
      const model=selected==="ltx"?"fal-ai/ltx-2.3-22b/text-to-video":"fal-ai/wan/v2.7/text-to-video";
      if(!job.fal_request_id){
-      const input:any={prompt:job.prompt,aspect_ratio:job.aspect_ratio,duration:Number(job.seconds),resolution:"720p"};
-      if(selected==="ltx")input.generate_audio=true;
+      const input:any=selected==="ltx"?{prompt:job.prompt,video_size:({"9:16":"portrait_16_9","16:9":"landscape_16_9","1:1":"square","4:3":"landscape_4_3","3:4":"portrait_4_3","21:9":"landscape_16_9"} as any)[job.aspect_ratio]||"portrait_16_9",num_frames:Math.min(361,Math.max(97,Number(job.seconds)*24+1)),generate_audio:true}:{prompt:job.prompt,aspect_ratio:job.aspect_ratio==="21:9"?"16:9":job.aspect_ratio,duration:Number(job.seconds),resolution:"720p"};
       const r=await fetch("https://queue.fal.run/"+model,{method:"POST",headers:{"authorization":"Key "+this.env.FAL_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify(input)});
-      const d:any=await readAgnesResponse(r);const requestId=d.request_id||d.requestId;if(!requestId)throw new Error("fal returned no request ID.");
+      const d:any=await readProviderResponse(r);const requestId=d.request_id||d.requestId;if(!requestId)throw new Error("fal returned no request ID.");
       job.fal_request_id=requestId;job.fal_model=model;job.fal_status_url=d.status_url||("https://queue.fal.run/"+model+"/requests/"+requestId+"/status");job.fal_response_url=d.response_url||("https://queue.fal.run/"+model+"/requests/"+requestId);job.status="running";job.progress=5;job.engine=selected==="ltx"?"LTX-2.3 22B":"Wan 2.7";await this.state.storage.put("job",{...job,updatedAt:Date.now()});await this.state.storage.setAlarm(Date.now()+7000);return;
      }
-     const statusResponse=await fetch(job.fal_status_url,{headers:{"authorization":"Key "+this.env.FAL_API_KEY},signal:AbortSignal.timeout(15000)});const statusData:any=await readAgnesResponse(statusResponse);const falStatus=String(statusData.status||"IN_PROGRESS").toUpperCase();
-     if(falStatus==="COMPLETED"){const resultResponse=await fetch(job.fal_response_url,{headers:{"authorization":"Key "+this.env.FAL_API_KEY},signal:AbortSignal.timeout(20000)});const result:any=await readAgnesResponse(resultResponse);const video=result.video||result.output?.video||result;job.url=video.url||result.video_url||result.url;if(!job.url)throw new Error("fal completed but returned no video URL.");job.status="completed";job.progress=100;job.completedAt=Date.now();await this.state.storage.put("job",job);return;}
+     const statusResponse=await fetch(job.fal_status_url,{headers:{"authorization":"Key "+this.env.FAL_API_KEY},signal:AbortSignal.timeout(15000)});const statusData:any=await readProviderResponse(statusResponse);const falStatus=String(statusData.status||"IN_PROGRESS").toUpperCase();
+     if(falStatus==="COMPLETED"){const resultResponse=await fetch(job.fal_response_url,{headers:{"authorization":"Key "+this.env.FAL_API_KEY},signal:AbortSignal.timeout(20000)});const result:any=await readProviderResponse(resultResponse);const video=result.video||result.output?.video||result;job.url=video.url||result.video_url||result.url;if(!job.url)throw new Error("fal completed but returned no video URL.");job.status="completed";job.progress=100;job.completedAt=Date.now();await this.state.storage.put("job",job);return;}
      if(falStatus==="FAILED")throw new Error(statusData.error||"fal video generation failed.");
      job.status=falStatus==="IN_QUEUE"?"queued":"running";job.progress=Math.max(Number(job.progress)||5,15);job.updatedAt=Date.now();await this.state.storage.put("job",job);await this.state.storage.setAlarm(Date.now()+7000);return;
     }
     if(selected!=="agnes")throw new Error("Unsupported video engine.");
     if(!job.video_id){
      const r=await fetch("https://apihub.agnes-ai.com/v1/videos",{method:"POST",headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:"agnes-video-2.5-flash",prompt:job.prompt,seconds:String(job.seconds),mode:"text",size:"720P",aspect_ratio:job.aspect_ratio,n:1})});
-     const d:any=await readAgnesResponse(r);
+     const d:any=await readProviderResponse(r);
      const video_id=d.video_id||d.id;if(!video_id)throw new Error("Video provider returned no video ID.");
      job.video_id=video_id;job.status="running";job.progress=0;job.engine="Agnes Video 2.5 Flash";await this.state.storage.put("job",{...job,updatedAt:Date.now()});await this.state.storage.setAlarm(Date.now()+5000);return;
     }
     const r=await fetch("https://apihub.agnes-ai.com/agnesapi?video_id="+encodeURIComponent(job.video_id)+"&model_name=agnes-video-2.5-flash",{headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY},signal:AbortSignal.timeout(15000)});
-    const d:any=await readAgnesResponse(r);
+    const d:any=await readProviderResponse(r);
     const status=String(d.status||"processing").toLowerCase();job.status=status;job.progress=Number(d.progress)||0;job.url=d.url||null;job.error=d.error||null;job.updatedAt=Date.now();
     if(status==="completed"&&job.url){job.completedAt=Date.now();await this.state.storage.put("job",job);return}
     if(status==="failed")throw new Error(typeof d.error==="string"?d.error:"Video generation failed.");

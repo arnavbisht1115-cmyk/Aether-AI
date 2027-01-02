@@ -20,9 +20,12 @@ async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=180
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
 async function buildApp(env:Env,description:string,target:string,engine="auto"){
- const webFiles=["index.html","style.css","app.js"];
- const androidFiles=["README.md","package.json","capacitor.config.json","src/App.tsx","src/main.tsx",".github/workflows/android-apk.yml"];
- const paths=target==="web"?webFiles:[...webFiles,...androidFiles];
+ const webFiles=["index.html","style.css","app.js","README.md"];
+ const reactFiles=["index.html","preview.html","style.css","app.js","package.json","vite.config.ts","tsconfig.json","capacitor.config.json","src/App.tsx","src/main.tsx","src/style.css","README.md",".github/workflows/android-apk.yml"];
+ const paths=target==="web"?webFiles:reactFiles;
+ const architecture=target==="web"
+  ?"Create a standalone static website. index.html must link ./style.css and ./app.js. style.css contains all styling; app.js contains all interactions. Do not use React, TypeScript, Vite or build tooling."
+  :"Create a React + TypeScript + Vite + Capacitor project. index.html is the Vite entry with a root div and /src/main.tsx module script. src/main.tsx imports React, ReactDOM, App and ./style.css, then mounts App. src/App.tsx contains the complete React app. src/style.css contains its styles. package.json must include React, ReactDOM, Vite, TypeScript, @vitejs/plugin-react, Capacitor core/cli/android and working dev/build scripts. vite.config.ts enables the React plugin. tsconfig.json must support strict TypeScript and React JSX. capacitor.config.json points webDir to dist. In addition, preview.html + top-level style.css + app.js form a separate, complete static browser preview of the same requested app; these preview files must not be loaded by the Vite index.html.";
  const candidates:any[]=[];
  if(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)candidates.push({id:"qwen-coder",label:"Qwen3-Coder endpoint",key:env.APP_MODEL_API_KEY,model:env.APP_MODEL_NAME||"Qwen3-Coder-Next",base:env.APP_MODEL_BASE_URL});
  if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
@@ -32,23 +35,23 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
  if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
  const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){
-  const prompt="You are Aether App Studio, an expert software engineer building a real user-requested application. Generate exactly ONE complete file and return only its raw contents, with no JSON wrapper, markdown fences, explanation or filename label. File path: "+path+"\nTarget: "+target+"\nUSER REQUIREMENTS (follow these exactly):\n"+description+"\n\nNON-NEGOTIABLE: Build the application the user actually requested. NEVER substitute a personal portfolio, profile, landing page or unrelated demo unless the user explicitly requested one. Keep every file consistent with the same product, routes, components, data model and visual system. Make this file complete and production-minded, responsive/mobile-first, accessible, and runnable with the other files. Never invent credentials, API keys, external endpoints or fake success states. For package.json and capacitor.config.json output valid JSON. For the workflow output valid YAML. For source files output source only. Keep this individual file concise enough to fit in one response; do not truncate or leave TODO placeholders for core features.";
+  const prompt="You are Aether App Studio, an expert software engineer building a real user-requested application. Generate exactly ONE complete file and return only its raw contents, with no JSON wrapper, markdown fences, explanation or filename label. File path: "+path+"\nTarget: "+target+"\nArchitecture contract: "+architecture+"\nUSER REQUIREMENTS (follow these exactly):\n"+description+"\n\nNON-NEGOTIABLE: Build the application the user actually requested. NEVER substitute a personal portfolio, profile, landing page or unrelated demo unless explicitly requested. Keep every file consistent with the same product, routes, components, data model and visual system. Make this file complete, responsive/mobile-first, accessible, and runnable with the other files. Never invent credentials, API keys, external endpoints or fake success states. For package.json, tsconfig.json and capacitor.config.json output valid JSON. For the workflow output valid YAML. For source files output source only. For the Android workflow use npm install (there is no guaranteed lockfile). Keep this individual file concise enough to fit in one response; do not truncate or leave TODO placeholders for core features.";
   const failures:string[]=[];let content="";let provider="";
   for(const p of ordered){try{
    const raw=p.id==="gemini"
     ?await gemini(p.key,p.model,[{role:"user",content:prompt}],8192,60000,false)
     :await openai(p.base,p.key,p.model,[{role:"user",content:prompt}],{maxTokens:8192,timeoutMs:60000});
-   content=raw.trim().replace(/^```[a-zA-Z0-9_-]*\s*/,"").replace(/\s*```$/,"").trim();
+   content=raw.trim().replace(/^\`\`\`[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\`\`\`$/,"").trim();
    if(!content)throw new Error("Model returned an empty file.");
-   if(path==="package.json"||path==="capacitor.config.json")JSON.parse(content);
+   if(path.endsWith(".json"))JSON.parse(content);
    if(path==="index.html"&&!/<html[\s>]/i.test(content))throw new Error("index.html is not a complete HTML document.");
-   if(path.endsWith(".json")&&!content.startsWith("{"))throw new Error("Expected a JSON object.");
+   if(path==="src/main.tsx"&&!/createRoot|ReactDOM\.render/.test(content))throw new Error("src/main.tsx does not mount the React application.");
    provider=p.label;break;
   }catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
   if(!content)throw new Error("Could not generate "+path+". "+failures.join(" | "));
   files.push({path,content});used.push(provider);
  }
- return {summary:"Generated a "+target+" application project using a task-specific coding model. Each file was validated before being saved.",files,model:[...new Set(used)].join(" + ")};
+ return {summary:"Generated a "+target+" application using a consistent "+(target==="web"?"static web":"React/Vite/Capacitor")+" project structure. Individual files were validated before saving.",files,model:[...new Set(used)].join(" + ")};
 }
 
 type WangpCallResult={data:any;sessionId:string|null};

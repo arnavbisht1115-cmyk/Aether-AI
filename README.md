@@ -3,7 +3,9 @@
 A mobile-first multi-model AI workspace. The frontend is React + TypeScript + Vite; the API runs in a Cloudflare Worker.
 
 ## Included
-- Responsive chat UI with local conversation history.\n- App Development Studio: AI-generated web and Android starter projects using Gemini/Groq.\n- AI Video Studio: asynchronous text-to-video jobs through Agnes Video 2.5 Flash (720p).
+- Responsive chat UI with local conversation history.
+- App Development Studio: AI-generated web and Android starter projects using Gemini/Groq.
+- AI Video Studio: asynchronous text-to-video jobs through Agnes Video 2.5 Flash (720p).
 - Automatic task-aware provider ordering and manual provider selection.
 - Gemini, Anthropic Claude, OpenAI and xAI Grok adapters.
 - Optional OpenAI-compatible gateway support.
@@ -30,15 +32,20 @@ npx wrangler login
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put ANTHROPIC_API_KEY
-npx wrangler secret put GROK_API_KEY\nnpx wrangler secret put AGNES_API_KEY\nnpx wrangler secret put OPENROUTER_API_KEY
+npx wrangler secret put GROK_API_KEY
+npx wrangler secret put AGNES_API_KEY
+npx wrangler secret put OPENROUTER_API_KEY
 ```
 You do not need to configure all providers. Never commit keys to GitHub or put them in frontend code.
 
-For AI Video Studio, create an Agnes AI account at https://platform.agnes-ai.com/, generate an API key, and add it as the `AGNES_API_KEY` Worker secret. The Studio uses `agnes-video-2.5-flash` at 720P. Agnes currently documents a limited-time free promotion; eligibility and pricing can change, so check the provider console before generating. The API key stays server-side.\n\nOptional model overrides can be set in `wrangler.toml`:
+For AI Video Studio, create an Agnes AI account at https://platform.agnes-ai.com/, generate an API key, and add it as the `AGNES_API_KEY` Worker secret. The Studio uses `agnes-video-2.5-flash` at 720P. Agnes currently documents a limited-time free promotion; eligibility and pricing can change, so check the provider console before generating. The API key stays server-side.
+
+Optional model overrides can be set in `wrangler.toml`:
 - `GEMINI_MODEL`
 - `OPENAI_MODEL`
 - `ANTHROPIC_MODEL`
-- `GROK_MODEL`\n- `GROQ_MODEL`
+- `GROK_MODEL`
+- `GROQ_MODEL`
 
 ## Deploy
 ```bash
@@ -55,7 +62,9 @@ Cloudflare's free plan can host the app within its limits, but third-party model
 - Routing is heuristic, not benchmark-based.
 
 ## Roadmap
-1. Secure user accounts, durable chat storage and per-user provider settings.\n2. Add project ZIP export, persistent project storage, and one-click GitHub sync.\n3. Add a managed Android build pipeline and in-browser app preview.
+1. Secure user accounts, durable chat storage and per-user provider settings.
+2. Add project ZIP export, persistent project storage, and one-click GitHub sync.
+3. Add a managed Android build pipeline and in-browser app preview.
 2. Obscura research bridge with source extraction and citations.
 3. Pi-based agent/tool runtime with explicit approval for consequential actions.
 4. Provider health, quota and latency-aware routing.

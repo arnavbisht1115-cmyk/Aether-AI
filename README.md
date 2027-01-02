@@ -80,7 +80,7 @@ Qwen3.8 on Groq is a preview model with metered pricing; do not assume it is fre
 
 Aether supports two video backends:
 - **Agnes hosted video API** — the existing managed video job path; configure `AGNES_API_KEY`.
-- **WanGP remote GPU via Streamable HTTP MCP** — configure `WANGP_MCP_URL` (the public HTTPS URL ending in `/mcp`) and, when the MCP server requires bearer authentication, `WANGP_MCP_TOKEN`. Optionally set `WANGP_VIDEO_MODEL_TYPE` to an exact installed WanGP video model ID. Without that override, Aether calls WanGP's `gen_video` template so WanGP uses its configured default video model.
+- **WanGP remote GPU via Streamable HTTP MCP** — configure `WANGP_MCP_URL` (the public HTTPS URL ending in `/mcp`) and, when the MCP server requires bearer authentication, `WANGP_MCP_TOKEN`. Optionally enter an exact installed WanGP `model_type` in Video Studio or set `WANGP_VIDEO_MODEL_TYPE`. Without either override, Aether calls WanGP's `gen_video` template so WanGP uses its configured default video model.
 
 WanGP exposes open video model families including Wan 2.1/2.2, LTX-2.x, Hunyuan Video and other installed engines. Its 3D asset workflows include TRELLIS.2 and Hunyuan3D 2.1, and it also exposes interactive-world generation. Aether uses WanGP's documented MCP tools rather than copying or bundling its model code.
 

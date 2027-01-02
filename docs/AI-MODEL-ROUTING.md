@@ -8,9 +8,9 @@ This document describes the model and workflow integrations in Aether. It distin
 
 App Studio uses a task-specific coding route rather than sending every generated file to the same generic model:
 
-1. Optional custom Qwen3-Coder endpoint, when `APP_MODEL_API_KEY` and `APP_MODEL_BASE_URL` are configured.
-2. Qwen 3.8 27B through Groq, model ID `qwen/qwen3.8-27b`, when `GROQ_API_KEY` is configured.
-3. Gemini, using `GEMINI_MODEL` or `gemini-3.8-flash`.
+1. Optional custom Qwen3-Coder endpoint, when `APP_MODEL_API_KEY` and `APP_MODEL_BASE_URL` are configured (explicitly configured by the operator).
+2. Gemini, using `GEMINI_MODEL` or `gemini-3.8-flash`, for the default Auto route.
+3. Qwen 3.8 27B through Groq, model ID `qwen/qwen3.8-27b`, as a selectable coding engine and fallback when `GROQ_API_KEY` is configured.
 4. Groq general fallback, using `GROQ_MODEL` or `openai/gpt-oss-120b`.
 
 The App Studio engine selector can force Auto, Qwen, Gemini, or Groq. Auto is recommended because it falls through to the next configured provider after an error.

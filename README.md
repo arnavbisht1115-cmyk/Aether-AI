@@ -65,7 +65,7 @@ Cloudflare's free plan can host the app within its limits, but third-party model
 
 App Studio now routes code-generation jobs through:
 1. **Gemini 3.8 Flash** first in Auto to avoid silently choosing a metered coding model.
-2. **Qwen 3.8 27B on Groq** (`qwen/qwen3.8-27b`) as a selectable coding engine and fallback when `GROQ_API_KEY` is configured.
+2. **Qwen 3.8 27B on Groq** (`qwen/qwen3.8-27b`) as an explicitly selectable coding engine when `GROQ_API_KEY` is configured.
 3. **Groq's configured general model** as the final fallback.
 
 For a self-hosted or separately hosted **Qwen3-Coder-Next** OpenAI-compatible endpoint, configure these Cloudflare Worker values/secrets:

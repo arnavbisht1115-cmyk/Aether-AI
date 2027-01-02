@@ -1,5 +1,5 @@
 export interface Env {
- ASSETS:Fetcher; AGNES_API_KEY?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
+ ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
@@ -31,29 +31,14 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
 
- if(url.pathname==="/api/studio/build"&&request.method==="POST"){try{
-  const body:any=await request.json();const description=String(body.description||"").trim();const target=String(body.target||"both");
-  if(description.length<10)return json({error:"Describe the app in at least 10 characters."},400);
-  if(description.length>5000)return json({error:"App description is too long (maximum 5,000 characters)."},400);
-  if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);
-  const result=await buildApp(env,description,target);return json({...result});
- }catch(e){return json({error:e instanceof Error?e.message:"App generation failed"},502)}}
- if(url.pathname==="/api/video/create"&&request.method==="POST"){try{
-  if(!env.AGNES_API_KEY)return json({error:"Video generation is not configured yet. Add AGNES_API_KEY as a Cloudflare Worker secret."},503);
-  const body:any=await request.json();const prompt=String(body.prompt||"").trim();const seconds=Math.min(12,Math.max(4,Number(body.seconds)||5));const ratio=String(body.aspect_ratio||"9:16");
-  if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);
-  if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);
-  const r=await fetch("https://apihub.agnes-ai.com/v1/videos",{method:"POST",headers:{"authorization":"Bearer "+env.AGNES_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:"agnes-video-2.5-flash",prompt,seconds:String(seconds),mode:"text",size:"720P",aspect_ratio:ratio,n:1})});
-  const d:any=await r.json();if(!r.ok)return json({error:d.error?.message||d.detail||"Video provider rejected the request."},r.status);
-  return json({video_id:d.video_id||d.id,task_id:d.task_id||d.id,status:d.status||"pending",model:"Agnes Video 2.5 Flash",freeTierNote:"Free availability is promotional and may change."});
- }catch(e){return json({error:e instanceof Error?e.message:"Video request failed"},502)}}
- if(url.pathname==="/api/video/status"&&request.method==="GET"){try{
-  if(!env.AGNES_API_KEY)return json({error:"Add AGNES_API_KEY as a Worker secret."},503);
-  const videoId=url.searchParams.get("video_id");if(!videoId||!/^[a-zA-Z0-9_-]{4,200}$/.test(videoId))return json({error:"A valid video_id is required."},400);
-  const r=await fetch("https://apihub.agnes-ai.com/agnesapi?video_id="+encodeURIComponent(videoId)+"&model_name=agnes-video-2.5-flash",{headers:{"authorization":"Bearer "+env.AGNES_API_KEY},signal:AbortSignal.timeout(15000)});
-  const d:any=await r.json();if(!r.ok)return json({error:d.error?.message||d.detail||"Could not retrieve video status."},r.status);
-  return json({status:d.status||"processing",progress:d.progress??0,url:d.url||null,error:d.error||null});
- }catch(e){return json({error:e instanceof Error?e.message:"Status check failed"},502)}}
+ if(url.pathname==="/api/jobs"&&request.method==="POST"){try{
+  const body:any=await request.json();const type=String(body.type||"");
+  if(!["app","video"].includes(type))return json({error:"Unsupported background job type."},400);
+  if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);body.description=description;body.target=target}
+  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!env.AGNES_API_KEY)return json({error:"Video generation is not configured. Add AGNES_API_KEY as a Worker secret."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio}
+  const id=crypto.randomUUID(),stub=env.JOBS.get(env.JOBS.idFromName(id));const r=await stub.fetch("https://job.internal/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,...body})});if(!r.ok)return json({error:"Could not queue background job."},502);return json({id,status:"queued",type});
+ }catch(e){return json({error:e instanceof Error?e.message:"Could not queue job."},502)}}
+ if(url.pathname.startsWith("/api/jobs/")&&request.method==="GET"){const id=url.pathname.slice("/api/jobs/".length);if(!/^[a-zA-Z0-9-]{20,60}$/.test(id))return json({error:"Invalid job ID."},400);const stub=env.JOBS.get(env.JOBS.idFromName(id));return stub.fetch("https://job.internal/status")}
  if(url.pathname==="/api/chat"&&request.method==="POST"){try{
   const body:any=await request.json();const messages=(body.messages||[]).filter((m:any)=>["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-20).map((m:any)=>({role:m.role as "user"|"assistant",content:m.content as string})) as Msg[];if(!messages.length)return json({error:"Send a message first."},400);
   const latest=[...messages].reverse().find(m=>m.role==="user")?.content||"",task=taskOf(latest),requested=body.model||"Auto (recommended)";
@@ -74,3 +59,38 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  if(url.pathname.startsWith("/api/"))return json({error:"Not found"},404);
  return env.ASSETS.fetch(request);
 }};
+
+export class BackgroundJob {
+ state:DurableObjectState; env:Env;
+ constructor(state:DurableObjectState,env:Env){this.state=state;this.env=env}
+ async fetch(request:Request):Promise<Response>{
+  if(request.url.endsWith("/start")&&request.method==="POST"){const job:any=await request.json();await this.state.storage.put("job",{...job,status:"queued",createdAt:Date.now(),updatedAt:Date.now()});await this.state.storage.setAlarm(Date.now()+10);return json({ok:true})}
+  if(request.url.endsWith("/status")){const job=await this.state.storage.get<any>("job");return job?json(job):json({error:"Job not found."},404)}
+  return json({error:"Not found"},404)
+ }
+ async alarm():Promise<void>{
+  const job=await this.state.storage.get<any>("job");if(!job||["completed","failed"].includes(job.status))return;
+  try{
+   if(job.type==="app"){
+    await this.state.storage.put("job",{...job,status:"running",updatedAt:Date.now()});
+    const result=await buildApp(this.env,job.description,job.target);
+    await this.state.storage.put("job",{...job,status:"completed",result,updatedAt:Date.now(),completedAt:Date.now()});return;
+   }
+   if(job.type==="video"){
+    if(!job.video_id){
+     const r=await fetch("https://apihub.agnes-ai.com/v1/videos",{method:"POST",headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:"agnes-video-2.5-flash",prompt:job.prompt,seconds:String(job.seconds),mode:"text",size:"720P",aspect_ratio:job.aspect_ratio,n:1})});
+     const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||d.detail||"Video provider rejected the request.");
+     const video_id=d.video_id||d.id;if(!video_id)throw new Error("Video provider returned no video ID.");
+     job.video_id=video_id;job.status="running";job.progress=0;await this.state.storage.put("job",{...job,updatedAt:Date.now()});await this.state.storage.setAlarm(Date.now()+5000);return;
+    }
+    const r=await fetch("https://apihub.agnes-ai.com/agnesapi?video_id="+encodeURIComponent(job.video_id)+"&model_name=agnes-video-2.5-flash",{headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY},signal:AbortSignal.timeout(15000)});
+    const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||d.detail||"Could not retrieve video status.");
+    const status=String(d.status||"processing").toLowerCase();job.status=status;job.progress=Number(d.progress)||0;job.url=d.url||null;job.error=d.error||null;job.updatedAt=Date.now();
+    if(status==="completed"&&job.url){job.completedAt=Date.now();await this.state.storage.put("job",job);return}
+    if(status==="failed")throw new Error(typeof d.error==="string"?d.error:"Video generation failed.");
+    await this.state.storage.put("job",job);await this.state.storage.setAlarm(Date.now()+5000);return;
+   }
+   throw new Error("Unknown job type.");
+  }catch(e){await this.state.storage.put("job",{...job,status:"failed",error:e instanceof Error?e.message:"Background job failed.",updatedAt:Date.now(),completedAt:Date.now()})}
+ }
+}

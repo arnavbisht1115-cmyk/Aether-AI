@@ -13,7 +13,7 @@ App Studio uses a task-specific coding route rather than sending every generated
 3. Qwen 3.8 27B through Groq, model ID `qwen/qwen3.8-27b`, as a selectable coding engine and fallback when `GROQ_API_KEY` is configured.
 4. Groq general fallback, using `GROQ_MODEL` or `openai/gpt-oss-120b`.
 
-The App Studio engine selector can force Auto, Qwen, Gemini, or Groq. Auto is recommended because it falls through to the next configured provider after an error.
+The App Studio engine selector can force Auto, Qwen, Gemini, or Groq. Auto tries Gemini before the metered Groq Qwen route; choose Qwen explicitly when you want that coding model. A custom Qwen3-Coder endpoint is only used when an operator has configured its endpoint and key.
 
 ### Why these models
 

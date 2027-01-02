@@ -63,7 +63,7 @@ function parseMcpPacket(raw:string):any{
 async function wangpRpc(env:Env,sessionId:string|null,method:string,params:any={},notification=false):Promise<{packet:any;sessionId:string|null}>{
  const headers:Record<string,string>={"content-type":"application/json","accept":"application/json, text/event-stream"};
  if(env.WANGP_MCP_TOKEN)headers.authorization="Bearer "+env.WANGP_MCP_TOKEN;
- if(sessionId)headers["mcp-session-id"]=sessionId;
+ if(sessionId){headers["mcp-session-id"]=sessionId;headers["MCP-Protocol-Version"]="2025-03-26";}
  const id=notification?undefined:crypto.randomUUID();
  const body:any={jsonrpc:"2.0",method,params};if(id)body.id=id;
  const response=await fetch(wangpEndpoint(env),{method:"POST",headers,signal:AbortSignal.timeout(30000),body:JSON.stringify(body)});
@@ -128,7 +128,7 @@ async function pollWangpVideo(env:Env,job:any):Promise<any>{
 
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
- if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
+ if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.WANGP_MCP_URL,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY,env.APP_MODEL_API_KEY].some(Boolean)?"live":"demo"});
 
  if(url.pathname==="/api/jobs"&&request.method==="POST"){try{
   const body:any=await request.json();const type=String(body.type||"");
@@ -144,15 +144,16 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(env.AETHER_GATEWAY_URL&&env.AETHER_GATEWAY_KEY){try{const text=await openai(env.AETHER_GATEWAY_URL,env.AETHER_GATEWAY_KEY,"auto",messages);return json({text,model:"Aether gateway",mode:task})}catch{}}
   const providers=[
    {id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash",rank:0},
-   {id:"groq",label:"Groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",rank:1},
-   {id:"openai",label:"GPT",key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||"gpt-4o-mini",rank:2},
-   {id:"anthropic",label:"Claude",key:env.ANTHROPIC_API_KEY,model:env.ANTHROPIC_MODEL||"claude-3-5-haiku-latest",rank:3},
-   {id:"grok",label:"Grok",key:env.GROK_API_KEY,model:env.GROK_MODEL||"grok-2-latest",rank:4}
+   {id:"qwen",label:"Qwen",key:env.APP_MODEL_API_KEY||env.GROQ_API_KEY,model:env.APP_MODEL_NAME||env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",rank:1},
+   {id:"groq",label:"Groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",rank:2},
+   {id:"openai",label:"GPT",key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||"gpt-4o-mini",rank:3},
+   {id:"anthropic",label:"Claude",key:env.ANTHROPIC_API_KEY,model:env.ANTHROPIC_MODEL||"claude-3-5-haiku-latest",rank:4},
+   {id:"grok",label:"Grok",key:env.GROK_API_KEY,model:env.GROK_MODEL||"grok-2-latest",rank:5}
   ].filter(p=>p.key).sort((a,b)=>a.rank-b.rank);
   const chosen=requested==="Auto (recommended)"?providers:providers.filter(p=>p.label===requested);
   if(!chosen.length)return json({error:"No matching provider is configured. Add a provider API key as a Worker secret, or choose Auto."},503);
   const failures:string[]=[];
-  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
+  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":p.id==="qwen"?(env.APP_MODEL_BASE_URL||"https://api.groq.com/openai/v1"):env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
   return json({error:"All configured providers failed. "+failures.join(" | ")},502);
  }catch(e){return json({error:e instanceof Error?e.message:"Unexpected backend error"},502)}}
  if(url.pathname.startsWith("/api/"))return json({error:"Not found"},404);

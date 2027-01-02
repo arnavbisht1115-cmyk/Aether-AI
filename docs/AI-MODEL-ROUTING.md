@@ -88,7 +88,7 @@ WanGP's current catalog also lists 3D asset models and workflows, including:
 - **Hunyuan3D 2.1** — shape and texture generation.
 - Other models for 3D reconstruction, animation, and interactive worlds.
 
-WanGP's documented `gen_3d` workflow starts from an image of the object; a text-only request may first need an image-generation step. These workflows are available within a configured WanGP installation. Aether's first WanGP connector currently exposes video generation; a dedicated 3D Studio and media-upload/asset-download workflow remains a follow-up integration.
+The standalone TRELLIS.2 repository documents a 24 GB minimum NVIDIA GPU for its own inference setup; the actual requirement depends on the chosen model and WanGP optimization profile. This is not a phone/Cloudflare workload. WanGP's documented `gen_3d` workflow starts from an image of the object; a text-only request may first need an image-generation step. These workflows are available within a configured WanGP installation. Aether's first WanGP connector currently exposes video generation; a dedicated 3D Studio and media-upload/asset-download workflow remains a follow-up integration.
 
 ## 5. Cost and device reality
 
@@ -111,5 +111,6 @@ WanGP's documented `gen_3d` workflow starts from an image of the object; a text-
 - [Wan 2.2](https://github.com/Wan-Video/Wan2.2)
 - [LTX-2](https://github.com/Lightricks/LTX-2)
 - [Hunyuan Video](https://github.com/Tencent-Hunyuan/HunyuanVideo)
-- [TRELLIS](https://github.com/microsoft/TRELLIS)
+- [TRELLIS.2](https://github.com/microsoft/TRELLIS.2)
+- [TRELLIS (original)](https://github.com/microsoft/TRELLIS)
 - [Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2)

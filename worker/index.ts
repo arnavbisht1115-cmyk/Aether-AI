@@ -28,8 +28,8 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
   :"Create a React + TypeScript + Vite + Capacitor project. index.html is the Vite entry with a root div and /src/main.tsx module script. src/main.tsx imports React, ReactDOM, App and ./style.css, then mounts App. src/App.tsx contains the complete React app. src/style.css contains its styles. package.json must include React, ReactDOM, Vite, TypeScript, @vitejs/plugin-react, Capacitor core/cli/android and working dev/build scripts. vite.config.ts enables the React plugin. tsconfig.json must support strict TypeScript and React JSX. capacitor.config.json points webDir to dist. In addition, preview.html + top-level style.css + app.js form a separate, complete static browser preview of the same requested app; these preview files must not be loaded by the Vite index.html.";
  const candidates:any[]=[];
  if(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)candidates.push({id:"qwen-coder",label:"Qwen3-Coder endpoint",key:env.APP_MODEL_API_KEY,model:env.APP_MODEL_NAME||"Qwen3-Coder-Next",base:env.APP_MODEL_BASE_URL});
- if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
  if(env.GEMINI_API_KEY)candidates.push({id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"});
+ if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
  if(env.GROQ_API_KEY)candidates.push({id:"groq",label:"Groq fallback",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",base:"https://api.groq.com/openai/v1"});
  const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates;
  if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
@@ -152,7 +152,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
    {id:"openai",label:"GPT",key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||"gpt-4o-mini",rank:3},
    {id:"anthropic",label:"Claude",key:env.ANTHROPIC_API_KEY,model:env.ANTHROPIC_MODEL||"claude-3-5-haiku-latest",rank:4},
    {id:"grok",label:"Grok",key:env.GROK_API_KEY,model:env.GROK_MODEL||"grok-2-latest",rank:5}
-  ].filter(p=>p.key).sort((a,b)=>task==="coding"?(a.id==="qwen"?-1:b.id==="qwen"?1:a.rank-b.rank):a.rank-b.rank);
+  ].filter(p=>p.key).sort((a,b)=>a.rank-b.rank);
   const chosen=requested==="Auto (recommended)"?providers:providers.filter(p=>p.label===requested);
   if(!chosen.length)return json({error:"No matching provider is configured. Add a provider API key as a Worker secret, or choose Auto."},503);
   const failures:string[]=[];

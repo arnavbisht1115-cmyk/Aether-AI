@@ -113,3 +113,22 @@ WanGP's documented `gen_3d` workflow starts from an image of the object; a text-
 - [Hunyuan Video](https://github.com/Tencent-Hunyuan/HunyuanVideo)
 - [TRELLIS](https://github.com/microsoft/TRELLIS)
 - [Hunyuan3D-2](https://github.com/Tencent-Hunyuan/Hunyuan3D-2)
+
+
+## Current integration update
+
+### Additional app-generation models
+- **Qwen3 Coder**: selectable directly through OpenRouter using `qwen/qwen3-coder`.
+- **DeepSeek V3.2**: selectable directly through OpenRouter using `deepseek/deepseek-v3.2`.
+- Add `OPENROUTER_API_KEY` as a Cloudflare Worker secret. Both model choices are available in the Chat model selector and App Studio engine selector.
+- To avoid unexpected API spend, Auto excludes OpenRouter. Auto retains the existing custom-Qwen/Gemini/Groq route. Choose Qwen3 Coder or DeepSeek explicitly when you want to use those models.
+- App Studio still writes separate files to reduce oversized responses; it now retries a failed file after checking JSON manifests, HTML entrypoints, React mount code and obvious truncation markers. Its prompt explicitly prohibits replacing the requested product with an unrelated portfolio/profile.
+
+### Live WanGP video model discovery
+- When `WANGP_MCP_URL` is configured, `GET /api/video/models` calls the WanGP MCP `wangp_models` tool with `filters.main_output="video"`.
+- Video Studio displays the installed model types returned by the connected WanGP host. Selecting a model sends its exact `model_type` to `wangp_generate(settings={...})`; leaving it on Auto uses the host's `gen_video` template or the configured `WANGP_VIDEO_MODEL_TYPE`.
+- The UI marks likely 3D/world video models when the model metadata outputs, name or description identify 3D/world/scene capability. This is based on the live model catalogue, not a hard-coded list.
+- The connected WanGP installation may expose Wan 2.1/2.2, LTX-2/2.3/2.5, Hunyuan Video, MiniMax H3 and additional model variants. Only installed and compatible model types are selectable.
+- WanGP's 3D asset models (for example TRELLIS.2 and Hunyuan3D 2.1) are distinct from video models. Aether's current dynamic selector filters video outputs; a dedicated 3D asset workflow still needs image upload, `gen_3d` task support, and mesh/GLB download handling.
+
+The OpenRouter choices are metered unless the provider explicitly offers a free route for that model. WanGP's model weights may be open, but generation still consumes the compute of the separate GPU host. Android remains the control surface, not the model runtime.

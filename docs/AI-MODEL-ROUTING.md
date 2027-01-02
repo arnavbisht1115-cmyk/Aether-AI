@@ -55,7 +55,7 @@ A future agent runtime should be a separate sandboxed service with repository wo
 - **Agnes**: managed hosted video API already supported by Aether. Configure `AGNES_API_KEY`.
 - **WanGP**: remote GPU workflow exposed through WanGP's Streamable HTTP MCP endpoint. The endpoint normally ends in `/mcp`. Aether calls the documented `wangp_generate`, `wangp_session`, and Gallery download tools.
 
-In the Video Studio, choose Agnes or WanGP. The WanGP route uses its configured `gen_video` template by default. Set `WANGP_VIDEO_MODEL_TYPE` to pin a particular installed model ID instead of using the default template.
+In the Video Studio, choose Agnes or WanGP. The WanGP route uses its configured `gen_video` template by default. Enter an exact installed `model_type` in the optional WanGP model field, or set `WANGP_VIDEO_MODEL_TYPE`, to pin a particular model instead of using the default template.
 
 ### WanGP model families
 

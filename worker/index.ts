@@ -1,5 +1,5 @@
 export interface Env {
- ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; WANGP_MCP_URL?:string; WANGP_MCP_TOKEN?:string; WANGP_VIDEO_MODEL_TYPE?:string; APP_GROQ_MODEL?:string; APP_MODEL_BASE_URL?:string; APP_MODEL_API_KEY?:string; APP_MODEL_NAME?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
+ ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; OPENROUTER_API_KEY?:string; WANGP_MCP_URL?:string; WANGP_MCP_TOKEN?:string; WANGP_VIDEO_MODEL_TYPE?:string; APP_GROQ_MODEL?:string; APP_MODEL_BASE_URL?:string; APP_MODEL_API_KEY?:string; APP_MODEL_NAME?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
@@ -23,35 +23,37 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
  const webFiles=["index.html","style.css","app.js","README.md"];
  const reactFiles=["index.html","preview.html","style.css","app.js","package.json","vite.config.ts","tsconfig.json","capacitor.config.json","src/App.tsx","src/main.tsx","src/style.css","README.md",".github/workflows/android-apk.yml"];
  const paths=target==="web"?webFiles:reactFiles;
- const architecture=target==="web"
-  ?"Create a standalone static website. index.html must link ./style.css and ./app.js. style.css contains all styling; app.js contains all interactions. Do not use React, TypeScript, Vite or build tooling."
-  :"Create a React + TypeScript + Vite + Capacitor project. index.html is the Vite entry with a root div and /src/main.tsx module script. src/main.tsx imports React, ReactDOM, App and ./style.css, then mounts App. src/App.tsx contains the complete React app. src/style.css contains its styles. package.json must include React, ReactDOM, Vite, TypeScript, @vitejs/plugin-react, Capacitor core/cli/android and working dev/build scripts. vite.config.ts enables the React plugin. tsconfig.json must support strict TypeScript and React JSX. capacitor.config.json points webDir to dist. In addition, preview.html + top-level style.css + app.js form a separate, complete static browser preview of the same requested app; these preview files must not be loaded by the Vite index.html.";
+ const architecture=target==="web"?"Create a standalone static website. index.html must link ./style.css and ./app.js. Do not use React or build tooling.":"Create a React + TypeScript + Vite + Capacitor project. index.html loads /src/main.tsx; src/main.tsx mounts src/App.tsx and imports src/style.css. package.json includes React, Vite, TypeScript and Capacitor. preview.html plus top-level style.css and app.js are a separate static browser preview and must not be loaded by the Vite entry.";
  const candidates:any[]=[];
- if(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)candidates.push({id:"qwen-coder",label:"Qwen3-Coder endpoint",key:env.APP_MODEL_API_KEY,model:env.APP_MODEL_NAME||"Qwen3-Coder-Next",base:env.APP_MODEL_BASE_URL});
+ if(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)candidates.push({id:"qwen-endpoint",label:"Qwen3-Coder endpoint",key:env.APP_MODEL_API_KEY,model:env.APP_MODEL_NAME||"Qwen3-Coder-Next",base:env.APP_MODEL_BASE_URL});
  if(env.GEMINI_API_KEY)candidates.push({id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"});
  if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
  if(env.GROQ_API_KEY)candidates.push({id:"groq",label:"Groq fallback",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",base:"https://api.groq.com/openai/v1"});
- const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates;
- if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
+ if(env.OPENROUTER_API_KEY)candidates.push({id:"qwen-coder",label:"Qwen3 Coder",key:env.OPENROUTER_API_KEY,model:"qwen/qwen3-coder",base:"https://openrouter.ai/api/v1"});
+ if(env.OPENROUTER_API_KEY)candidates.push({id:"deepseek",label:"DeepSeek V3.2",key:env.OPENROUTER_API_KEY,model:"deepseek/deepseek-v3.2",base:"https://openrouter.ai/api/v1"});
+ const ordered=engine==="qwen"?candidates.filter(p=>p.id==="qwen-endpoint"||p.id==="qwen-groq"):engine==="qwen-coder"?candidates.filter(p=>p.id==="qwen-coder"||p.id==="qwen-endpoint"):engine==="deepseek"?candidates.filter(p=>p.id==="deepseek"):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates.filter(p=>p.id!=="qwen-coder"&&p.id!=="deepseek");
+ if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add OPENROUTER_API_KEY for Qwen3 Coder/DeepSeek, or configure the existing Gemini/Groq/custom Qwen endpoint.");
  const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){
-  const prompt="You are Aether App Studio, an expert software engineer building a real user-requested application. Generate exactly ONE complete file and return only its raw contents, with no JSON wrapper, markdown fences, explanation or filename label. File path: "+path+"\nTarget: "+target+"\nArchitecture contract: "+architecture+"\nUSER REQUIREMENTS (follow these exactly):\n"+description+"\n\nNON-NEGOTIABLE: Build the application the user actually requested. NEVER substitute a personal portfolio, profile, landing page or unrelated demo unless explicitly requested. Keep every file consistent with the same product, routes, components, data model and visual system. Make this file complete, responsive/mobile-first, accessible, and runnable with the other files. Never invent credentials, API keys, external endpoints or fake success states. For package.json, tsconfig.json and capacitor.config.json output valid JSON. For the workflow output valid YAML. For source files output source only. For the Android workflow use npm install (there is no guaranteed lockfile). Keep this individual file concise enough to fit in one response; do not truncate or leave TODO placeholders for core features.";
-  const failures:string[]=[];let content="";let provider="";
-  for(const p of ordered){try{
-   const raw=p.id==="gemini"
-    ?await gemini(p.key,p.model,[{role:"user",content:prompt}],8192,60000,false)
-    :await openai(p.base,p.key,p.model,[{role:"user",content:prompt}],{maxTokens:8192,timeoutMs:60000});
-   content=raw.trim().replace(/^\`\`\`[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\`\`\`$/,"").trim();
-   if(!content)throw new Error("Model returned an empty file.");
-   if(path.endsWith(".json"))JSON.parse(content);
-   if(path==="index.html"&&!/<html[\s>]/i.test(content))throw new Error("index.html is not a complete HTML document.");
-   if(path==="src/main.tsx"&&!/createRoot|ReactDOM\.render/.test(content))throw new Error("src/main.tsx does not mount the React application.");
-   provider=p.label;break;
-  }catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
-  if(!content)throw new Error("Could not generate "+path+". "+failures.join(" | "));
+  const prompt="You are Aether App Studio, an expert software engineer. Return exactly ONE complete raw file, no JSON wrapper, no markdown fences, no preamble. File: "+path+". Target: "+target+". Architecture: "+architecture+". User requirements:\n"+description+"\nNON-NEGOTIABLE: Build exactly the requested application. Never replace it with a portfolio, profile or unrelated demo unless asked. Keep files consistent. Use mobile-first accessible UI, real working interactions, no fake success states and no invented credentials. Output valid JSON for .json files and valid YAML for the Android workflow. Do not truncate.";
+  let content="",provider="",lastError="";
+  for(let attempt=0;attempt<2&&!content;attempt++){
+   for(const p of ordered){try{
+    const request=prompt+(attempt?"\nPrevious file failed validation: "+lastError+". Regenerate the whole file correctly.":"");
+    const raw=p.id==="gemini"?await gemini(p.key,p.model,[{role:"user",content:request}],8192,60000,false):await openai(p.base,p.key,p.model,[{role:"user",content:request}],{maxTokens:8192,timeoutMs:60000});
+    const candidate=raw.trim().replace(/^\x60{3}[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\x60{3}$/,"").trim();
+    if(!candidate)throw new Error("empty output");
+    if(path.endsWith(".json"))JSON.parse(candidate);
+    if(path==="index.html"&&!/<html[\s>]/i.test(candidate))throw new Error("incomplete HTML document");
+    if(path==="src/main.tsx"&&!/createRoot|ReactDOM\.render/.test(candidate))throw new Error("React entrypoint missing");
+    if(candidate.includes("[TRUNCATED]")||candidate.endsWith("..."))throw new Error("truncated output");
+    content=candidate;provider=p.label;break;
+   }catch(e){lastError=e instanceof Error?e.message:"provider error"}}
+  }
+  if(!content)throw new Error("Could not generate "+path+" after retry: "+lastError);
   files.push({path,content});used.push(provider);
  }
- return {summary:"Generated a "+target+" application using a consistent "+(target==="web"?"static web":"React/Vite/Capacitor")+" project structure. Individual files were validated before saving.",files,model:[...new Set(used)].join(" + ")};
+ return {summary:"Generated a "+target+" project with file-by-file output validation and retry.",files,model:[...new Set(used)].join(" + ")};
 }
 
 type WangpCallResult={data:any;sessionId:string|null};
@@ -99,7 +101,8 @@ async function wangpTool(env:Env,sessionId:string|null,name:string,args:any):Pro
 }
 async function startWangpVideo(env:Env,job:any):Promise<any>{
  const settings:any={prompt:job.prompt,duration_seconds:job.seconds,force_fps:24};
- if(env.WANGP_VIDEO_MODEL_TYPE)settings.model_type=env.WANGP_VIDEO_MODEL_TYPE;
+ if(job.model_type)settings.model_type=job.model_type;
+ else if(env.WANGP_VIDEO_MODEL_TYPE)settings.model_type=env.WANGP_VIDEO_MODEL_TYPE;
  else settings.template="gen_video";
  const call=await wangpTool(env,null,"wangp_generate",{settings,wait:false});
  const data=call.data||{};
@@ -131,13 +134,22 @@ async function pollWangpVideo(env:Env,job:any):Promise<any>{
 
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
- if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.WANGP_MCP_URL,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY,env.APP_MODEL_API_KEY].some(Boolean)?"live":"demo"});
+ if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.WANGP_MCP_URL,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY,env.APP_MODEL_API_KEY,env.OPENROUTER_API_KEY].some(Boolean)?"live":"demo"});
 
+ if(url.pathname==="/api/video/models"&&request.method==="GET"){
+  if(!env.WANGP_MCP_URL)return json({error:"WanGP is not connected. Configure WANGP_MCP_URL first."},503);
+  try{
+   const call=await wangpTool(env,null,"wangp_models",{filters:{main_output:"video"},limit:100,offset:0});
+   const data=call.data||{};const rows=Array.isArray(data)?data:(data.models||data.results||data.items||data.data||[]);
+   const models=rows.map((m:any)=>{const meta=m.metadata||m;const model_type=m.model_type||meta.model_type||m.id;const outputs=meta.outputs||m.outputs||[];return {model_type,name:m.name||meta.name||model_type,description:m.description||meta.description||"",outputs,inputs:meta.inputs||m.inputs||[],is3d:/3d|world|scene/i.test([m.name,meta.name,m.description,meta.description].filter(Boolean).join(" "))||outputs.some((x:any)=>/3d|world/i.test(String(x)))}}).filter((m:any)=>typeof m.model_type==="string"&&m.model_type.length>0);
+   return json({models,source:"WanGP",count:models.length});
+  }catch(e){return json({error:e instanceof Error?e.message:"Could not load WanGP models."},502)}
+ }
  if(url.pathname==="/api/jobs"&&request.method==="POST"){try{
   const body:any=await request.json();const type=String(body.type||"");
   if(!["app","video"].includes(type))return json({error:"Unsupported background job type."},400);
-  if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both"),engine=String(body.engine||"auto");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);if(!["auto","qwen","gemini","groq"].includes(engine))return json({error:"Invalid App Studio engine."},400);body.description=description;body.target=target;body.engine=engine}
-  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16"),engine=String(body.engine||"agnes");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!["agnes","wangp"].includes(engine))return json({error:"Unsupported video engine."},400);if(engine==="agnes"&&!env.AGNES_API_KEY)return json({error:"Agnes is not configured. Add AGNES_API_KEY as a Worker secret."},503);if(engine==="wangp"&&!env.WANGP_MCP_URL)return json({error:"WanGP is not connected. Configure WANGP_MCP_URL and WANGP_MCP_TOKEN in Cloudflare Worker secrets/vars."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio;body.engine=engine}
+  if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both"),engine=String(body.engine||"auto");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);if(!["auto","qwen","qwen-coder","deepseek","gemini","groq"].includes(engine))return json({error:"Invalid App Studio engine."},400);body.description=description;body.target=target;body.engine=engine}
+  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16"),engine=String(body.engine||"agnes"),modelType=String(body.model_type||"").trim();if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!["agnes","wangp"].includes(engine))return json({error:"Unsupported video engine."},400);if(engine==="agnes"&&!env.AGNES_API_KEY)return json({error:"Agnes is not configured. Add AGNES_API_KEY as a Worker secret."},503);if(engine==="wangp"&&!env.WANGP_MCP_URL)return json({error:"WanGP is not connected. Configure WANGP_MCP_URL and WANGP_MCP_TOKEN in Cloudflare Worker secrets/vars."},503);if(modelType&&(!/^[A-Za-z0-9_.-]{1,160}$/.test(modelType)||engine!=="wangp"))return json({error:"Select a valid WanGP model from the connected model list."},400);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio;body.engine=engine;if(modelType)body.model_type=modelType}
   const id=crypto.randomUUID(),stub=env.JOBS.get(env.JOBS.idFromName(id));const r=await stub.fetch("https://job.internal/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,...body})});if(!r.ok)return json({error:"Could not queue background job."},502);return json({id,status:"queued",type});
  }catch(e){return json({error:e instanceof Error?e.message:"Could not queue job."},502)}}
  if(url.pathname.startsWith("/api/jobs/")&&request.method==="GET"){const id=url.pathname.slice("/api/jobs/".length);if(!/^[a-zA-Z0-9-]{20,60}$/.test(id))return json({error:"Invalid job ID."},400);const stub=env.JOBS.get(env.JOBS.idFromName(id));return stub.fetch("https://job.internal/status")}
@@ -147,16 +159,18 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   if(env.AETHER_GATEWAY_URL&&env.AETHER_GATEWAY_KEY){try{const text=await openai(env.AETHER_GATEWAY_URL,env.AETHER_GATEWAY_KEY,"auto",messages);return json({text,model:"Aether gateway",mode:task})}catch{}}
   const providers=[
    {id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash",rank:0},
+   {id:"openrouter",label:"Qwen Coder",key:env.OPENROUTER_API_KEY,model:"qwen/qwen3-coder",rank:1},
+   {id:"openrouter",label:"DeepSeek",key:env.OPENROUTER_API_KEY,model:"deepseek/deepseek-v3.2",rank:1},
    {id:"qwen",label:"Qwen",key:env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL?env.APP_MODEL_API_KEY:env.GROQ_API_KEY,model:env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL?(env.APP_MODEL_NAME||"Qwen3-Coder-Next"):(env.APP_GROQ_MODEL||"qwen/qwen3.8-27b"),rank:1},
    {id:"groq",label:"Groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",rank:2},
    {id:"openai",label:"GPT",key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||"gpt-4o-mini",rank:3},
    {id:"anthropic",label:"Claude",key:env.ANTHROPIC_API_KEY,model:env.ANTHROPIC_MODEL||"claude-3-5-haiku-latest",rank:4},
    {id:"grok",label:"Grok",key:env.GROK_API_KEY,model:env.GROK_MODEL||"grok-2-latest",rank:5}
   ].filter(p=>p.key).sort((a,b)=>a.rank-b.rank);
-  const chosen=requested==="Auto (recommended)"?providers:providers.filter(p=>p.label===requested);
+  const chosen=requested==="Auto (recommended)"?providers.filter(p=>p.id!=="openrouter"):providers.filter(p=>p.label===requested);
   if(!chosen.length)return json({error:"No matching provider is configured. Add a provider API key as a Worker secret, or choose Auto."},503);
   const failures:string[]=[];
-  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":p.id==="qwen"?(env.APP_MODEL_BASE_URL||"https://api.groq.com/openai/v1"):env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
+  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":p.id==="qwen"?(env.APP_MODEL_BASE_URL||"https://api.groq.com/openai/v1"):p.id==="openrouter"?"https://openrouter.ai/api/v1":env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
   return json({error:"All configured providers failed. "+failures.join(" | ")},502);
  }catch(e){return json({error:e instanceof Error?e.message:"Unexpected backend error"},502)}}
  if(url.pathname.startsWith("/api/"))return json({error:"Not found"},404);

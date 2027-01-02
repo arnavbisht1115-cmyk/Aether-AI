@@ -1,5 +1,5 @@
 export interface Env {
- ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
+ ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; FAL_API_KEY?:string; OPENROUTER_API_KEY?:string; APP_MODEL_PRIMARY?:string; APP_MODEL_FALLBACK?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
@@ -15,50 +15,55 @@ async function readAgnesResponse(response:Response):Promise<any>{
  return data;
 }
 function taskOf(s:string){s=s.toLowerCase();if(/research|latest|current|today|sources|web|compare/.test(s))return"research";if(/code|debug|typescript|python|program|repository|github/.test(s))return"coding";return"general"}
-async function openai(base:string,key:string,model:string,messages:Msg[],options:{maxTokens?:number;timeoutMs?:number}={}){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(options.timeoutMs||18000),body:JSON.stringify({model,messages,temperature:.65,...(options.maxTokens?{max_tokens:options.maxTokens}:{})})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
+async function openai(base:string,key:string,model:string,messages:Msg[],options:{maxTokens?:number;timeoutMs?:number}={}){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(options.timeoutMs||18000),body:JSON.stringify({model,messages,temperature:.65,...(options.maxTokens?{max_tokens:options.maxTokens}:{})})});const raw=await r.text();let d:any;try{d=JSON.parse(raw)}catch{throw new Error("Provider returned invalid JSON (HTTP "+r.status+"): "+raw.slice(0,180))}if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
 async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=1800,timeoutMs=18000,jsonMode=false){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens,...(jsonMode?{responseMimeType:"application/json"}:{})}})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);return d.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
 async function buildApp(env:Env,description:string,target:string){
- const webFiles=["index.html","style.css","app.js"];
- const androidFiles=["README.md","package.json","capacitor.config.json","src/App.tsx","src/main.tsx",".github/workflows/android-apk.yml"];
- const paths=target==="web"?webFiles:target==="android"?[...webFiles,...androidFiles]:[...webFiles,...androidFiles];
+ // Generate one coherent Vite + React + TypeScript project. Android builds use Capacitor on the same source tree.
+ const paths=["package.json","index.html","vite.config.ts","tsconfig.json","src/main.tsx","src/App.tsx","src/style.css","README.md",...(target==="web"?[]:["capacitor.config.json",".github/workflows/android-apk.yml"])];
  const candidates=[
-  {id:"gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"},
-  {id:"groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b"}
+  {id:"openrouter",label:"Qwen3 Coder",key:env.OPENROUTER_API_KEY,model:env.APP_MODEL_PRIMARY||"qwen/qwen3-coder"},
+  {id:"openrouter",label:"DeepSeek V3.2",key:env.OPENROUTER_API_KEY,model:env.APP_MODEL_FALLBACK||"deepseek/deepseek-v3.2"},
+  {id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"},
+  {id:"groq",label:"Groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b"}
  ].filter(p=>p.key);
- if(!candidates.length)throw new Error("Configure GEMINI_API_KEY or GROQ_API_KEY first.");
- const files:{path:string;content:string}[]=[];
- const used:string[]=[];
+ if(!candidates.length)throw new Error("Configure OPENROUTER_API_KEY, GEMINI_API_KEY or GROQ_API_KEY to use App Studio.");
+ const contract="PROJECT CONTRACT: Build one production-minded, mobile-first Vite + React 18 + TypeScript app. The single source of truth is src/App.tsx; do not create a second app or a parallel vanilla-JS implementation. index.html must load /src/main.tsx. src/main.tsx must mount App and import ./style.css. Use lucide-react only if listed in package.json. Avoid fake links, placeholder buttons and invented backend integrations. If backend is not requested, use localStorage for persistence. Never put secrets in source. The project must be internally consistent and compile with npm run build.";
+ const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){
-  const prompt="You are Aether App Studio, a senior full-stack engineer. Generate exactly ONE complete file for the requested project. Return only the raw file contents, without JSON, markdown fences, explanations, or filename labels. The output will be saved verbatim at: "+path+"\nProject target: "+target+"\nUser requirements: "+description+"\nMake this file work with the other project files. Use secure, mobile-first, polished implementation. Never include real API keys. For package.json use valid JSON. For capacitor.config.json use valid JSON. For the GitHub Actions workflow use valid YAML. For all other files output the appropriate source code or documentation.";
-  const failures:string[]=[];
-  let content="";
-  let provider="";
-  for(const p of candidates){try{
-   const raw=p.id==="gemini"
-    ?await gemini(p.key!,p.model,[{role:"user",content:prompt}],4096,60000,false)
-    :await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}],{maxTokens:4096,timeoutMs:60000});
-   content=raw.trim().replace(/^\`\`\`[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\`\`\`$/,"").trim();
-   if(!content)throw new Error("Model returned an empty file.");
-   if(path==="package.json"||path==="capacitor.config.json"){JSON.parse(content)}
-   provider=p.id==="gemini"?"Gemini":"Groq";
-   break;
-  }catch(e){failures.push((p.id==="gemini"?"Gemini":"Groq")+": "+(e instanceof Error?e.message:"failed"))}}
-  if(!content)throw new Error("Could not generate "+path+". "+failures.join(" | "));
+  const prompt="You are Aether App Studio, a senior product engineer and coding agent. Return ONLY the complete raw contents of exactly one file. No markdown fences, no JSON wrapper, no preamble, no filename. File path: "+path+". Target: "+target+". User brief: "+description+". "+contract+" File-specific requirements: "+(path==="package.json"?"Return valid JSON with scripts dev, build, preview and dependencies react, react-dom, lucide-react; devDependencies vite, @vitejs/plugin-react, typescript and React types.":path==="index.html"?"Valid HTML5 document with viewport, theme-color, title, root div and module script /src/main.tsx.":path==="vite.config.ts"?"Minimal valid Vite config with React plugin.":path==="tsconfig.json"?"Valid strict TypeScript config suitable for Vite React TSX; include src.":path==="src/main.tsx"?"Valid React entrypoint using createRoot, imports App and ./style.css, renders App.":path==="src/App.tsx"?"Complete polished functional application matching the brief, with accessible interactions and responsive layout. Do not return another index or app.js.":path==="src/style.css"?"Complete responsive styling for App.tsx; no external framework assumptions.":path==="capacitor.config.json"?"Valid Capacitor config using appId com.aether.generated and appName Aether Project and webDir dist.":path===".github/workflows/android-apk.yml"?"Valid GitHub Actions workflow using Node 20, npm install, npm run build, Java 17, Capacitor Android sync and Gradle assembleDebug or assembleRelease; avoid secrets and signing requirements.": "Useful setup and build README for this exact project."};
+  let content="",provider="",lastError="";
+  for(let attempt=0;attempt<2&&!content;attempt++){
+   for(const p of candidates){
+    try{
+     const request=prompt+(attempt?" Previous output failed validation: "+lastError+". Regenerate the entire file carefully; ensure it is not truncated and is syntactically valid.":"");
+     const raw=p.id==="gemini"?await gemini(p.key!,p.model,[{role:"user",content:request}],7000,65000,false):await openai(p.id==="openrouter"?"https://openrouter.ai/api/v1":"https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:request}],{maxTokens:7000,timeoutMs:65000});
+     let candidate=raw.trim().replace(/^\x60{3}[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\x60{3}$/,"").trim();
+     if(!candidate)throw new Error("empty output");
+     if(["package.json","tsconfig.json","capacitor.config.json"].includes(path))JSON.parse(candidate);
+     if(path==="index.html"&&(!candidate.includes('id="root"')||!candidate.includes("/src/main.tsx")))throw new Error("HTML entrypoint must contain #root and /src/main.tsx");
+     if(path==="src/main.tsx"&&(!candidate.includes("createRoot")||!candidate.includes("App")))throw new Error("React entrypoint is incomplete");
+     if(path==="src/App.tsx"&&candidate.length<700)throw new Error("App component is suspiciously short");
+     if(candidate.endsWith("...")||candidate.includes("[TRUNCATED]"))throw new Error("output appears truncated");
+     content=candidate;provider=p.label;break;
+    }catch(e){lastError=e instanceof Error?e.message:"provider error"}
+   }
+  }
+  if(!content)throw new Error("Could not generate "+path+" after validation and retry. "+lastError);
   files.push({path,content});used.push(provider);
  }
- return {summary:"Generated a "+target+" starter project as separate files to avoid oversized JSON responses.",files,model:[...new Set(used)].join(" + ")};
+ return {summary:"Generated a coherent "+target+" Vite + React + TypeScript project with one application entrypoint. Android target uses Capacitor around the same web app.",files,model:[...new Set(used)].join(" + ")};
 }
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
- if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
+ if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.FAL_API_KEY,env.OPENROUTER_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo",capabilities:{appStudio:!!(env.OPENROUTER_API_KEY||env.GEMINI_API_KEY||env.GROQ_API_KEY),videoModels:{agnes:!!env.AGNES_API_KEY,ltx:!!env.FAL_API_KEY,wan:!!env.FAL_API_KEY}}});
 
  if(url.pathname==="/api/jobs"&&request.method==="POST"){try{
   const body:any=await request.json();const type=String(body.type||"");
   if(!["app","video"].includes(type))return json({error:"Unsupported background job type."},400);
   if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);body.description=description;body.target=target}
-  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!env.AGNES_API_KEY)return json({error:"Video generation is not configured. Add AGNES_API_KEY as a Worker secret."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio}
+  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(15,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16"),provider=String(body.provider||"auto");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!["auto","agnes","ltx","wan"].includes(provider))return json({error:"Unsupported video model."},400);if(provider==="agnes"&&!env.AGNES_API_KEY)return json({error:"Add AGNES_API_KEY to enable Agnes."},503);if((provider==="ltx"||provider==="wan")&&!env.FAL_API_KEY)return json({error:"Add FAL_API_KEY to enable LTX and Wan models."},503);if(provider==="auto"&&!env.AGNES_API_KEY&&!env.FAL_API_KEY)return json({error:"Add AGNES_API_KEY or FAL_API_KEY to enable video generation."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio;body.provider=provider}
   const id=crypto.randomUUID(),stub=env.JOBS.get(env.JOBS.idFromName(id));const r=await stub.fetch("https://job.internal/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,...body})});if(!r.ok)return json({error:"Could not queue background job."},502);return json({id,status:"queued",type});
  }catch(e){return json({error:e instanceof Error?e.message:"Could not queue job."},502)}}
  if(url.pathname.startsWith("/api/jobs/")&&request.method==="GET"){const id=url.pathname.slice("/api/jobs/".length);if(!/^[a-zA-Z0-9-]{20,60}$/.test(id))return json({error:"Invalid job ID."},400);const stub=env.JOBS.get(env.JOBS.idFromName(id));return stub.fetch("https://job.internal/status")}
@@ -76,7 +81,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
   const chosen=requested==="Auto (recommended)"?providers:providers.filter(p=>p.label===requested);
   if(!chosen.length)return json({error:"No matching provider is configured. Add a provider API key as a Worker secret, or choose Auto."},503);
   const failures:string[]=[];
-  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
+  for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":p.id==="openrouter"?"https://openrouter.ai/api/v1":env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
   return json({error:"All configured providers failed. "+failures.join(" | ")},502);
  }catch(e){return json({error:e instanceof Error?e.message:"Unexpected backend error"},502)}}
  if(url.pathname.startsWith("/api/"))return json({error:"Not found"},404);

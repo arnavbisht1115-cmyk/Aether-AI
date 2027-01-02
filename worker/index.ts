@@ -138,11 +138,11 @@ export class BackgroundJob {
    throw new Error("Unknown job type.");
   }catch(e){
    const message=e instanceof Error?e.message:"Background job failed.";
-   if(job.type==="video"&&/rate limit|1015/i.test(message)){
+   if(job.type==="video"&&/rate limit|1015|429|too many requests/i.test(message)){
     const retries=Number(job.rateLimitRetries||0)+1;
     if(retries<=5){
      const delay=Math.min(300000,30000*Math.pow(2,retries-1));
-     await this.state.storage.put("job",{...job,status:"retrying",error:"Agnes is rate-limiting requests (1015). Aether will retry automatically.",rateLimitRetries:retries,updatedAt:Date.now()});
+     await this.state.storage.put("job",{...job,status:"retrying",error:"The video provider is rate-limiting requests. Aether will retry automatically.",rateLimitRetries:retries,updatedAt:Date.now()});
      await this.state.storage.setAlarm(Date.now()+delay);
      return;
     }

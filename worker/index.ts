@@ -5,7 +5,7 @@ type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 function taskOf(s:string){s=s.toLowerCase();if(/research|latest|current|today|sources|web|compare/.test(s))return"research";if(/code|debug|typescript|python|program|repository|github/.test(s))return"coding";return"general"}
 async function openai(base:string,key:string,model:string,messages:Msg[]){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,messages,temperature:.65})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
-async function gemini(key:string,model:string,messages:Msg[]){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens:1800}})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);return d.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
+async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=1800){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens}})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);return d.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
 async function buildApp(env:Env,description:string,target:string){
@@ -18,18 +18,18 @@ async function buildApp(env:Env,description:string,target:string){
  const failures:string[]=[];
  for(const p of candidates){try{
   let result="";
-  if(p.id==="gemini") result=await gemini(p.key!,p.model,[{role:"user",content:prompt}]);
+  if(p.id==="gemini") result=await gemini(p.key!,p.model,[{role:"user",content:prompt}],8192);
   else result=await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}]);
   const cleaned=result.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
   const parsed=JSON.parse(cleaned);
   if(!Array.isArray(parsed.files)||!parsed.files.length)throw new Error("Model returned no project files.");
-  return {project:parsed,model:p.id==="gemini"?"Gemini":"Groq"};
+  return {...parsed,model:p.id==="gemini"?"Gemini":"Groq"};
  }catch(e){failures.push((p.id==="gemini"?"Gemini":"Groq")+": "+(e instanceof Error?e.message:"failed"))}}
  throw new Error(candidates.length?failures.join(" | "):"Configure GEMINI_API_KEY or GROQ_API_KEY first.");
 }
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
- if(url.pathname==="/api/health")return json({ok:true,mode:[env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
+ if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
 
  if(url.pathname==="/api/studio/build"&&request.method==="POST"){try{
   const body:any=await request.json();const description=String(body.description||"").trim();const target=String(body.target||"both");

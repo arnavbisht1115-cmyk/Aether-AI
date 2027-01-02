@@ -30,7 +30,7 @@ npx wrangler login
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put ANTHROPIC_API_KEY
-npx wrangler secret put GROK_API_KEY\nnpx wrangler secret put AGNES_API_KEY
+npx wrangler secret put GROK_API_KEY\nnpx wrangler secret put AGNES_API_KEY\nnpx wrangler secret put OPENROUTER_API_KEY
 ```
 You do not need to configure all providers. Never commit keys to GitHub or put them in frontend code.
 
@@ -87,3 +87,18 @@ WanGP exposes open video model families including Wan 2.1/2.2, LTX-2.x, Hunyuan 
 **Important hosting limit:** Cloudflare Workers are orchestration/API infrastructure, not GPU hosts. WanGP must run on a separate computer or cloud GPU machine with the model weights installed. Android can access the Aether UI but cannot run these large diffusion models locally. Keep the MCP server behind trusted HTTPS and proper MCP authentication; the WanGP browser login is not a substitute for MCP authentication. WanGP's own API documentation asks integrated products to disclose WanGP use; this is disclosed in Aether's Video Studio and here.
 
 See [AI model routing and setup](docs/AI-MODEL-ROUTING.md) for the full architecture, setup steps, and current limitations.
+
+
+## Specialist model routing added
+
+- **Qwen3 Coder** and **DeepSeek V3.2** are selectable in Chat and App Studio through OpenRouter. Add `OPENROUTER_API_KEY` as a Cloudflare Worker secret to enable them.
+- These are explicit, potentially metered selections. Auto chat and App Studio do not silently fall back to OpenRouter; the existing Gemini/Groq/custom-Qwen route remains the cost-aware default.
+- App Studio now generates one file at a time, checks JSON manifests and key entrypoints, retries invalid/truncated files, and explicitly instructs models to build the requested app rather than substitute an unrelated portfolio.
+
+## Live WanGP video model selection
+
+When WanGP MCP is connected, Video Studio requests its installed video-model catalogue through the MCP `wangp_models` tool. The UI then offers the actual `model_type` values installed on that host, rather than relying only on a hard-coded model list. Choosing a model sends that exact `model_type` to `wangp_generate`; leaving the selector on Auto uses the host's default `gen_video` template.
+
+WanGP currently documents video families such as Wan 2.1/2.2, LTX-2/2.3/2.5, Hunyuan Video 1/1.5 and MiniMax H3. The selector tags models as **3D/world** when their returned metadata or names identify those capabilities. The connected WanGP version and installed weights determine which choices actually appear.
+
+WanGP also has separate 3D asset and interactive-world workflows (including TRELLIS.2 and Hunyuan3D 2.1). Those are not MP4 video models; a dedicated Aether 3D asset workflow with image upload and mesh download remains separate work. Model inference requires the GPU host running WanGP. Aether's Cloudflare Worker and Android interface do not execute GPU weights.

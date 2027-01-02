@@ -4,7 +4,7 @@ import { AppStudio, VideoStudio } from "./Studios";
 
 type Message={role:"user"|"assistant";content:string;model?:string};
 type Chat={id:string;title:string;messages:Message[]};
-const models=["Auto (recommended)","Gemini","Groq","Claude","GPT","Grok"];
+const models=["Auto (recommended)","Gemini","Qwen","Groq","Claude","GPT","Grok"];
 const makeChat=():Chat=>({id:crypto.randomUUID(),title:"New conversation",messages:[]});
 function load():Chat[]{try{const v=JSON.parse(localStorage.getItem("aether.chats")||"[]");return Array.isArray(v)&&v.length?v:[makeChat()]}catch{return [makeChat()]}}
 export default function App(){

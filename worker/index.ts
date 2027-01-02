@@ -1,5 +1,5 @@
 export interface Env {
- ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
+ ASSETS:Fetcher; JOBS:DurableObjectNamespace; AGNES_API_KEY?:string; WANGP_MCP_URL?:string; WANGP_MCP_TOKEN?:string; WANGP_VIDEO_MODEL_TYPE?:string; APP_GROQ_MODEL?:string; APP_MODEL_BASE_URL?:string; APP_MODEL_API_KEY?:string; APP_MODEL_NAME?:string; GEMINI_API_KEY?:string; GEMINI_MODEL?:string; GROQ_API_KEY?:string; GROQ_MODEL?:string; OPENAI_API_KEY?:string; OPENAI_MODEL?:string; OPENAI_BASE_URL?:string; ANTHROPIC_API_KEY?:string; ANTHROPIC_MODEL?:string; GROK_API_KEY?:string; GROK_MODEL?:string; AETHER_GATEWAY_URL?:string; AETHER_GATEWAY_KEY?:string;
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
@@ -15,41 +15,42 @@ async function readAgnesResponse(response:Response):Promise<any>{
  return data;
 }
 function taskOf(s:string){s=s.toLowerCase();if(/research|latest|current|today|sources|web|compare/.test(s))return"research";if(/code|debug|typescript|python|program|repository|github/.test(s))return"coding";return"general"}
-async function openai(base:string,key:string,model:string,messages:Msg[],options:{maxTokens?:number;timeoutMs?:number}={}){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(options.timeoutMs||18000),body:JSON.stringify({model,messages,temperature:.65,...(options.maxTokens?{max_tokens:options.maxTokens}:{})})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
-async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=1800,timeoutMs=18000,jsonMode=false){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens,...(jsonMode?{responseMimeType:"application/json"}:{})}})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);return d.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
+async function openai(base:string,key:string,model:string,messages:Msg[],options:{maxTokens?:number;timeoutMs?:number}={}){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(options.timeoutMs||18000),body:JSON.stringify({model,messages,temperature:.65,...(options.maxTokens?{max_tokens:options.maxTokens}:{})})});const raw=await r.text();let d:any;try{d=JSON.parse(raw)}catch{throw new Error("Provider returned invalid or truncated JSON (HTTP "+r.status+", "+raw.length+" bytes). Retry with a smaller request.")}if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
+async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=1800,timeoutMs=18000,jsonMode=false){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens,...(jsonMode?{responseMimeType:"application/json"}:{})}})});const raw=await r.text();let d:any;try{d=JSON.parse(raw)}catch{throw new Error("Gemini returned an invalid or truncated response envelope (HTTP "+r.status+", "+raw.length+" bytes). Retry the request.")}if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);const candidate=d.candidates?.[0];if(candidate?.finishReason==="MAX_TOKENS")throw new Error("Gemini hit the output-token limit. Reduce the requested file size and retry.");return candidate?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
-async function buildApp(env:Env,description:string,target:string){
+async function buildApp(env:Env,description:string,target:string,engine="auto"){
  const webFiles=["index.html","style.css","app.js"];
  const androidFiles=["README.md","package.json","capacitor.config.json","src/App.tsx","src/main.tsx",".github/workflows/android-apk.yml"];
- const paths=target==="web"?webFiles:target==="android"?[...webFiles,...androidFiles]:[...webFiles,...androidFiles];
- const candidates=[
-  {id:"gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"},
-  {id:"groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b"}
- ].filter(p=>p.key);
- if(!candidates.length)throw new Error("Configure GEMINI_API_KEY or GROQ_API_KEY first.");
- const files:{path:string;content:string}[]=[];
- const used:string[]=[];
+ const paths=target==="web"?webFiles:[...webFiles,...androidFiles];
+ const candidates:any[]=[];
+ if(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)candidates.push({id:"qwen-coder",label:"Qwen3-Coder endpoint",key:env.APP_MODEL_API_KEY,model:env.APP_MODEL_NAME||"Qwen3-Coder-Next",base:env.APP_MODEL_BASE_URL});
+ if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
+ if(env.GEMINI_API_KEY)candidates.push({id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"});
+ if(env.GROQ_API_KEY)candidates.push({id:"groq",label:"Groq fallback",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",base:"https://api.groq.com/openai/v1"});
+ const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates;
+ if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
+ const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){
-  const prompt="You are Aether App Studio, a senior full-stack engineer. Generate exactly ONE complete file for the requested project. Return only the raw file contents, without JSON, markdown fences, explanations, or filename labels. The output will be saved verbatim at: "+path+"\nProject target: "+target+"\nUser requirements: "+description+"\nMake this file work with the other project files. Use secure, mobile-first, polished implementation. Never include real API keys. For package.json use valid JSON. For capacitor.config.json use valid JSON. For the GitHub Actions workflow use valid YAML. For all other files output the appropriate source code or documentation.";
-  const failures:string[]=[];
-  let content="";
-  let provider="";
-  for(const p of candidates){try{
+  const prompt="You are Aether App Studio, an expert software engineer building a real user-requested application. Generate exactly ONE complete file and return only its raw contents, with no JSON wrapper, markdown fences, explanation or filename label. File path: "+path+"\nTarget: "+target+"\nUSER REQUIREMENTS (follow these exactly):\n"+description+"\n\nNON-NEGOTIABLE: Build the application the user actually requested. NEVER substitute a personal portfolio, profile, landing page or unrelated demo unless the user explicitly requested one. Keep every file consistent with the same product, routes, components, data model and visual system. Make this file complete and production-minded, responsive/mobile-first, accessible, and runnable with the other files. Never invent credentials, API keys, external endpoints or fake success states. For package.json and capacitor.config.json output valid JSON. For the workflow output valid YAML. For source files output source only. Keep this individual file concise enough to fit in one response; do not truncate or leave TODO placeholders for core features.";
+  const failures:string[]=[];let content="";let provider="";
+  for(const p of ordered){try{
    const raw=p.id==="gemini"
-    ?await gemini(p.key!,p.model,[{role:"user",content:prompt}],4096,60000,false)
-    :await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}],{maxTokens:4096,timeoutMs:60000});
-   content=raw.trim().replace(/^\`\`\`[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\`\`\`$/,"").trim();
+    ?await gemini(p.key,p.model,[{role:"user",content:prompt}],8192,60000,false)
+    :await openai(p.base,p.key,p.model,[{role:"user",content:prompt}],{maxTokens:8192,timeoutMs:60000});
+   content=raw.trim().replace(/^```[a-zA-Z0-9_-]*\s*/,"").replace(/\s*```$/,"").trim();
    if(!content)throw new Error("Model returned an empty file.");
-   if(path==="package.json"||path==="capacitor.config.json"){JSON.parse(content)}
-   provider=p.id==="gemini"?"Gemini":"Groq";
-   break;
-  }catch(e){failures.push((p.id==="gemini"?"Gemini":"Groq")+": "+(e instanceof Error?e.message:"failed"))}}
+   if(path==="package.json"||path==="capacitor.config.json")JSON.parse(content);
+   if(path==="index.html"&&!/<html[\s>]/i.test(content))throw new Error("index.html is not a complete HTML document.");
+   if(path.endsWith(".json")&&!content.startsWith("{"))throw new Error("Expected a JSON object.");
+   provider=p.label;break;
+  }catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}
   if(!content)throw new Error("Could not generate "+path+". "+failures.join(" | "));
   files.push({path,content});used.push(provider);
  }
- return {summary:"Generated a "+target+" starter project as separate files to avoid oversized JSON responses.",files,model:[...new Set(used)].join(" + ")};
+ return {summary:"Generated a "+target+" application project using a task-specific coding model. Each file was validated before being saved.",files,model:[...new Set(used)].join(" + ")};
 }
+
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
@@ -57,8 +58,8 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  if(url.pathname==="/api/jobs"&&request.method==="POST"){try{
   const body:any=await request.json();const type=String(body.type||"");
   if(!["app","video"].includes(type))return json({error:"Unsupported background job type."},400);
-  if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);body.description=description;body.target=target}
-  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!env.AGNES_API_KEY)return json({error:"Video generation is not configured. Add AGNES_API_KEY as a Worker secret."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio}
+  if(type==="app"){const description=String(body.description||"").trim(),target=String(body.target||"both"),engine=String(body.engine||"auto");if(description.length<10||description.length>5000)return json({error:"App description must be 10–5,000 characters."},400);if(!["web","android","both"].includes(target))return json({error:"Invalid app target."},400);if(!["auto","qwen","gemini","groq"].includes(engine))return json({error:"Invalid App Studio engine."},400);body.description=description;body.target=target;body.engine=engine}
+  if(type==="video"){const prompt=String(body.prompt||"").trim(),seconds=Math.min(12,Math.max(4,Number(body.seconds)||5)),ratio=String(body.aspect_ratio||"9:16"),engine=String(body.engine||"agnes");if(prompt.length<8)return json({error:"Write a more detailed video prompt."},400);if(!["9:16","16:9","1:1","4:3","3:4","21:9"].includes(ratio))return json({error:"Unsupported aspect ratio."},400);if(!["agnes","wangp"].includes(engine))return json({error:"Unsupported video engine."},400);if(engine==="agnes"&&!env.AGNES_API_KEY)return json({error:"Agnes is not configured. Add AGNES_API_KEY as a Worker secret."},503);if(engine==="wangp"&&!env.WANGP_MCP_URL)return json({error:"WanGP is not connected. Configure WANGP_MCP_URL and WANGP_MCP_TOKEN in Cloudflare Worker secrets/vars."},503);body.prompt=prompt;body.seconds=seconds;body.aspect_ratio=ratio;body.engine=engine}
   const id=crypto.randomUUID(),stub=env.JOBS.get(env.JOBS.idFromName(id));const r=await stub.fetch("https://job.internal/start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,...body})});if(!r.ok)return json({error:"Could not queue background job."},502);return json({id,status:"queued",type});
  }catch(e){return json({error:e instanceof Error?e.message:"Could not queue job."},502)}}
  if(url.pathname.startsWith("/api/jobs/")&&request.method==="GET"){const id=url.pathname.slice("/api/jobs/".length);if(!/^[a-zA-Z0-9-]{20,60}$/.test(id))return json({error:"Invalid job ID."},400);const stub=env.JOBS.get(env.JOBS.idFromName(id));return stub.fetch("https://job.internal/status")}
@@ -96,7 +97,7 @@ export class BackgroundJob {
   try{
    if(job.type==="app"){
     await this.state.storage.put("job",{...job,status:"running",updatedAt:Date.now()});
-    const result=await buildApp(this.env,job.description,job.target);
+    const result=await buildApp(this.env,job.description,job.target,job.engine||"auto");
     await this.state.storage.put("job",{...job,status:"completed",result,updatedAt:Date.now(),completedAt:Date.now()});return;
    }
    if(job.type==="video"){

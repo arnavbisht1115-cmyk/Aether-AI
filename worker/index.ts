@@ -9,7 +9,7 @@ async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=180
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
 async function buildApp(env:Env,description:string,target:string){
- const system="You are Aether App Studio, a senior full-stack engineer. Return ONLY valid JSON, no markdown fences, with shape {\"summary\":string,\"files\":[{\"path\":string,\"content\":string}]}. Generate a runnable, polished, self-contained starter project. For web: include index.html, style.css, app.js. For android: include README.md, package.json, capacitor.config.json, src/App.tsx, src/main.tsx, index.html, and a GitHub Actions workflow at .github/workflows/android-apk.yml that builds a Capacitor Android debug APK and uploads it as an artifact. For both: include web files and Capacitor Android wrapper files. Keep files complete, secure, mobile-first, and avoid fake backend secrets. Never include real API keys. Output valid JSON only.";
+ const system="You are Aether App Studio, a senior full-stack engineer. Return ONLY valid compact JSON, no markdown fences, with shape {\"summary\":string,\"files\":[{\"path\":string,\"content\":string}]}. Generate a runnable, polished, self-contained starter project. For web: include index.html, style.css, app.js. For android: include README.md, package.json, capacitor.config.json, src/App.tsx, src/main.tsx, index.html, and a GitHub Actions workflow at .github/workflows/android-apk.yml that builds a Capacitor Android debug APK and uploads it as an artifact. For both: include web files and Capacitor Android wrapper files. Keep files complete, secure and mobile-first. Keep code concise but complete. Never include real API keys. Output valid JSON only.";
  const prompt=system+"\nTarget: "+target+"\nUser requirements: "+description;
  const candidates=[
   {id:"gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"},
@@ -18,8 +18,8 @@ async function buildApp(env:Env,description:string,target:string){
  const failures:string[]=[];
  for(const p of candidates){try{
   let result="";
-  if(p.id==="gemini") result=await gemini(p.key!,p.model,[{role:"user",content:prompt}],8192);
-  else result=await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}]);
+  if(p.id==="gemini") result=await gemini(p.key!,p.model,[{role:"user",content:prompt}],8192,60000,true);
+  else result=await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}],{maxTokens:8192,timeoutMs:60000});
   const cleaned=result.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
   const parsed=JSON.parse(cleaned);
   if(!Array.isArray(parsed.files)||!parsed.files.length)throw new Error("Model returned no project files.");

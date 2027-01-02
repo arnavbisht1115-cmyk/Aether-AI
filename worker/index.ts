@@ -31,7 +31,7 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
  if(env.GEMINI_API_KEY)candidates.push({id:"gemini",label:"Gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"});
  if(env.GROQ_API_KEY)candidates.push({id:"qwen-groq",label:"Qwen 3.8 on Groq",key:env.GROQ_API_KEY,model:env.APP_GROQ_MODEL||"qwen/qwen3.8-27b",base:"https://api.groq.com/openai/v1"});
  if(env.GROQ_API_KEY)candidates.push({id:"groq",label:"Groq fallback",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b",base:"https://api.groq.com/openai/v1"});
- const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates;
+ const ordered=engine==="qwen"?candidates.filter(p=>p.id.startsWith("qwen")):engine==="gemini"?candidates.filter(p=>p.id==="gemini"):engine==="groq"?candidates.filter(p=>p.id==="groq"||p.id==="qwen-groq"):candidates.filter(p=>p.id!=="qwen-groq");
  if(!ordered.length)throw new Error("No configured model matches this App Studio engine. Add GROQ_API_KEY, GEMINI_API_KEY, or APP_MODEL_API_KEY + APP_MODEL_BASE_URL.");
  const files:{path:string;content:string}[]=[];const used:string[]=[];
  for(const path of paths){
@@ -153,7 +153,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
    {id:"anthropic",label:"Claude",key:env.ANTHROPIC_API_KEY,model:env.ANTHROPIC_MODEL||"claude-3-5-haiku-latest",rank:4},
    {id:"grok",label:"Grok",key:env.GROK_API_KEY,model:env.GROK_MODEL||"grok-2-latest",rank:5}
   ].filter(p=>p.key).sort((a,b)=>a.rank-b.rank);
-  const chosen=requested==="Auto (recommended)"?providers:providers.filter(p=>p.label===requested);
+  const chosen=requested==="Auto (recommended)"?providers.filter(p=>p.id!=="qwen"||(env.APP_MODEL_API_KEY&&env.APP_MODEL_BASE_URL)):providers.filter(p=>p.label===requested);
   if(!chosen.length)return json({error:"No matching provider is configured. Add a provider API key as a Worker secret, or choose Auto."},503);
   const failures:string[]=[];
   for(const p of chosen){try{let text="";if(p.id==="gemini")text=await gemini(p.key!,p.model,messages);else if(p.id==="anthropic")text=await anthropic(p.key!,p.model,messages);else text=await openai(p.id==="grok"?"https://api.x.ai/v1":p.id==="groq"?"https://api.groq.com/openai/v1":p.id==="qwen"?(env.APP_MODEL_BASE_URL||"https://api.groq.com/openai/v1"):env.OPENAI_BASE_URL||"https://api.openai.com/v1",p.key!,p.model,messages);return json({text,model:p.label+" · "+p.model,mode:task})}catch(e){failures.push(p.label+": "+(e instanceof Error?e.message:"failed"))}}

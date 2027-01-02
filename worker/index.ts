@@ -11,7 +11,7 @@ export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  if(url.pathname==="/api/health")return json({ok:true,mode:[env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
  if(url.pathname==="/api/chat"&&request.method==="POST"){try{
-  const body:any=await request.json();const messages=(body.messages||[]).filter((m:any)=>["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-20) as Msg[];if(!messages.length)return json({error:"Send a message first."},400);
+  const body:any=await request.json();const messages=(body.messages||[]).filter((m:any)=>["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-20).map((m:any)=>({role:m.role as "user"|"assistant",content:m.content as string})) as Msg[];if(!messages.length)return json({error:"Send a message first."},400);
   const latest=[...messages].reverse().find(m=>m.role==="user")?.content||"",task=taskOf(latest),requested=body.model||"Auto (recommended)";
   if(env.AETHER_GATEWAY_URL&&env.AETHER_GATEWAY_KEY){try{const text=await openai(env.AETHER_GATEWAY_URL,env.AETHER_GATEWAY_KEY,"auto",messages);return json({text,model:"Aether gateway",mode:task})}catch{}}
   const providers=[

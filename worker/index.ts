@@ -20,23 +20,35 @@ async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=180
 async function anthropic(key:string,model:string,messages:Msg[]){const r=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},signal:AbortSignal.timeout(18000),body:JSON.stringify({model,max_tokens:1800,system:"You are Aether AI, a helpful and honest assistant.",messages})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Claude returned "+r.status);return(d.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text).join("\n")}
 
 async function buildApp(env:Env,description:string,target:string){
- const system="You are Aether App Studio, a senior full-stack engineer. Return ONLY valid compact JSON, no markdown fences, with shape {\"summary\":string,\"files\":[{\"path\":string,\"content\":string}]}. Generate a runnable, polished, self-contained starter project. For web: include index.html, style.css, app.js. For android: include README.md, package.json, capacitor.config.json, src/App.tsx, src/main.tsx, index.html, and a GitHub Actions workflow at .github/workflows/android-apk.yml that builds a Capacitor Android debug APK and uploads it as an artifact. For both: include web files and Capacitor Android wrapper files. Keep files complete, secure and mobile-first. Keep code concise but complete. Never include real API keys. Output valid JSON only.";
- const prompt=system+"\nTarget: "+target+"\nUser requirements: "+description;
+ const webFiles=["index.html","style.css","app.js"];
+ const androidFiles=["README.md","package.json","capacitor.config.json","src/App.tsx","src/main.tsx",".github/workflows/android-apk.yml"];
+ const paths=target==="web"?webFiles:target==="android"?[...webFiles,...androidFiles]:[...webFiles,...androidFiles];
  const candidates=[
   {id:"gemini",key:env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.8-flash"},
   {id:"groq",key:env.GROQ_API_KEY,model:env.GROQ_MODEL||"openai/gpt-oss-120b"}
  ].filter(p=>p.key);
- const failures:string[]=[];
- for(const p of candidates){try{
-  let result="";
-  if(p.id==="gemini") result=await gemini(p.key!,p.model,[{role:"user",content:prompt}],8192,60000,true);
-  else result=await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}],{maxTokens:8192,timeoutMs:60000});
-  const cleaned=result.trim().replace(/^\`\`\`(?:json)?\s*/i,"").replace(/\s*\`\`\`$/,"");
-  const parsed=JSON.parse(cleaned);
-  if(!Array.isArray(parsed.files)||!parsed.files.length)throw new Error("Model returned no project files.");
-  return {...parsed,model:p.id==="gemini"?"Gemini":"Groq"};
- }catch(e){failures.push((p.id==="gemini"?"Gemini":"Groq")+": "+(e instanceof Error?e.message:"failed"))}}
- throw new Error(candidates.length?failures.join(" | "):"Configure GEMINI_API_KEY or GROQ_API_KEY first.");
+ if(!candidates.length)throw new Error("Configure GEMINI_API_KEY or GROQ_API_KEY first.");
+ const files:{path:string;content:string}[]=[];
+ const used:string[]=[];
+ for(const path of paths){
+  const prompt="You are Aether App Studio, a senior full-stack engineer. Generate exactly ONE complete file for the requested project. Return only the raw file contents, without JSON, markdown fences, explanations, or filename labels. The output will be saved verbatim at: "+path+"\nProject target: "+target+"\nUser requirements: "+description+"\nMake this file work with the other project files. Use secure, mobile-first, polished implementation. Never include real API keys. For package.json use valid JSON. For capacitor.config.json use valid JSON. For the GitHub Actions workflow use valid YAML. For all other files output the appropriate source code or documentation.";
+  const failures:string[]=[];
+  let content="";
+  let provider="";
+  for(const p of candidates){try{
+   const raw=p.id==="gemini"
+    ?await gemini(p.key!,p.model,[{role:"user",content:prompt}],4096,60000,false)
+    :await openai("https://api.groq.com/openai/v1",p.key!,p.model,[{role:"user",content:prompt}],{maxTokens:4096,timeoutMs:60000});
+   content=raw.trim().replace(/^\`\`\`[a-zA-Z0-9_-]*\s*/,"").replace(/\s*\`\`\`$/,"").trim();
+   if(!content)throw new Error("Model returned an empty file.");
+   if(path==="package.json"||path==="capacitor.config.json"){JSON.parse(content)}
+   provider=p.id==="gemini"?"Gemini":"Groq";
+   break;
+  }catch(e){failures.push((p.id==="gemini"?"Gemini":"Groq")+": "+(e instanceof Error?e.message:"failed"))}}
+  if(!content)throw new Error("Could not generate "+path+". "+failures.join(" | "));
+  files.push({path,content});used.push(provider);
+ }
+ return {summary:"Generated a "+target+" starter project as separate files to avoid oversized JSON responses.",files,model:[...new Set(used)].join(" + ")};
 }
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);

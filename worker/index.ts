@@ -108,7 +108,7 @@ async function startWangpVideo(env:Env,job:any):Promise<any>{
  const data=call.data||{};
  const jobId=data.job_id||data.id||data.job?.job_id;
  if(!jobId)throw new Error("WanGP accepted no job ID. Check that its MCP server exposes wangp_generate.");
- return {...job,wangp_session_id:call.sessionId,wangp_job_id:String(jobId),status:"running",progress:0,provider:"WanGP",updatedAt:Date.now()};
+ return {...job,wangp_session_id:call.sessionId,wangp_job_id:String(jobId),status:"running",progress:0,provider:"WanGP",engine:job.model_type||env.WANGP_VIDEO_MODEL_TYPE||"WanGP default",updatedAt:Date.now()};
 }
 async function pollWangpVideo(env:Env,job:any):Promise<any>{
  const call=await wangpTool(env,job.wangp_session_id||null,"wangp_session",{action:"get_job",arguments:{job_id:job.wangp_job_id,event_limit:0}});

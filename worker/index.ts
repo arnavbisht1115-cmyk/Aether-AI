@@ -3,6 +3,17 @@ export interface Env {
 }
 type Msg={role:"user"|"assistant";content:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
+async function readAgnesResponse(response:Response):Promise<any>{
+ const raw=await response.text();
+ let data:any=null;
+ try{data=JSON.parse(raw)}catch{
+  const detail=raw.trim().slice(0,240)||"empty response";
+  if(response.status===1015||/error code:\\s*1015/i.test(detail))throw new Error("Agnes/Cloudflare rate limit (1015). The provider returned a non-JSON response.");
+  throw new Error("Agnes returned a non-JSON response (HTTP "+response.status+"): "+detail);
+ }
+ if(!response.ok)throw new Error(data?.error?.message||data?.detail||data?.message||("Agnes returned HTTP "+response.status));
+ return data;
+}
 function taskOf(s:string){s=s.toLowerCase();if(/research|latest|current|today|sources|web|compare/.test(s))return"research";if(/code|debug|typescript|python|program|repository|github/.test(s))return"coding";return"general"}
 async function openai(base:string,key:string,model:string,messages:Msg[],options:{maxTokens?:number;timeoutMs?:number}={}){const r=await fetch(base.replace(/\/$/,"")+"/chat/completions",{method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},signal:AbortSignal.timeout(options.timeoutMs||18000),body:JSON.stringify({model,messages,temperature:.65,...(options.maxTokens?{max_tokens:options.maxTokens}:{})})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Provider returned "+r.status);return d.choices?.[0]?.message?.content||"Empty provider response."}
 async function gemini(key:string,model:string,messages:Msg[],maxOutputTokens=1800,timeoutMs=18000,jsonMode=false){const contents=messages.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]}));const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({systemInstruction:{parts:[{text:"You are Aether AI, a helpful and honest assistant."}]},contents,generationConfig:{temperature:.65,maxOutputTokens,...(jsonMode?{responseMimeType:"application/json"}:{})}})});const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||"Gemini returned "+r.status);return d.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("")||"Empty provider response."}
@@ -79,18 +90,30 @@ export class BackgroundJob {
    if(job.type==="video"){
     if(!job.video_id){
      const r=await fetch("https://apihub.agnes-ai.com/v1/videos",{method:"POST",headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:"agnes-video-2.5-flash",prompt:job.prompt,seconds:String(job.seconds),mode:"text",size:"720P",aspect_ratio:job.aspect_ratio,n:1})});
-     const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||d.detail||"Video provider rejected the request.");
+     const d:any=await readAgnesResponse(r);
      const video_id=d.video_id||d.id;if(!video_id)throw new Error("Video provider returned no video ID.");
      job.video_id=video_id;job.status="running";job.progress=0;await this.state.storage.put("job",{...job,updatedAt:Date.now()});await this.state.storage.setAlarm(Date.now()+5000);return;
     }
     const r=await fetch("https://apihub.agnes-ai.com/agnesapi?video_id="+encodeURIComponent(job.video_id)+"&model_name=agnes-video-2.5-flash",{headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY},signal:AbortSignal.timeout(15000)});
-    const d:any=await r.json();if(!r.ok)throw new Error(d.error?.message||d.detail||"Could not retrieve video status.");
+    const d:any=await readAgnesResponse(r);
     const status=String(d.status||"processing").toLowerCase();job.status=status;job.progress=Number(d.progress)||0;job.url=d.url||null;job.error=d.error||null;job.updatedAt=Date.now();
     if(status==="completed"&&job.url){job.completedAt=Date.now();await this.state.storage.put("job",job);return}
     if(status==="failed")throw new Error(typeof d.error==="string"?d.error:"Video generation failed.");
     await this.state.storage.put("job",job);await this.state.storage.setAlarm(Date.now()+5000);return;
    }
    throw new Error("Unknown job type.");
-  }catch(e){await this.state.storage.put("job",{...job,status:"failed",error:e instanceof Error?e.message:"Background job failed.",updatedAt:Date.now(),completedAt:Date.now()})}
+  }catch(e){
+   const message=e instanceof Error?e.message:"Background job failed.";
+   if(job.type==="video"&&/rate limit|1015/i.test(message)){
+    const retries=Number(job.rateLimitRetries||0)+1;
+    if(retries<=5){
+     const delay=Math.min(300000,30000*Math.pow(2,retries-1));
+     await this.state.storage.put("job",{...job,status:"retrying",error:"Agnes is rate-limiting requests (1015). Aether will retry automatically.",rateLimitRetries:retries,updatedAt:Date.now()});
+     await this.state.storage.setAlarm(Date.now()+delay);
+     return;
+    }
+   }
+   await this.state.storage.put("job",{...job,status:"failed",error:message,updatedAt:Date.now(),completedAt:Date.now()});
+  }
  }
 }

@@ -51,6 +51,81 @@ async function buildApp(env:Env,description:string,target:string,engine="auto"){
  return {summary:"Generated a "+target+" application project using a task-specific coding model. Each file was validated before being saved.",files,model:[...new Set(used)].join(" + ")};
 }
 
+type WangpCallResult={data:any;sessionId:string|null};
+function wangpEndpoint(env:Env){const raw=(env.WANGP_MCP_URL||"").trim().replace(/\/$/,"");return raw.endsWith("/mcp")?raw:raw+"/mcp"}
+function parseMcpPacket(raw:string):any{
+ const trimmed=raw.trim();if(!trimmed)return {};
+ try{return JSON.parse(trimmed)}catch{}
+ const packets=trimmed.split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trim()).filter(Boolean);
+ for(let i=packets.length-1;i>=0;i--){try{return JSON.parse(packets[i])}catch{}}
+ throw new Error("WanGP MCP returned an unreadable response.");
+}
+async function wangpRpc(env:Env,sessionId:string|null,method:string,params:any={},notification=false):Promise<{packet:any;sessionId:string|null}>{
+ const headers:Record<string,string>={"content-type":"application/json","accept":"application/json, text/event-stream"};
+ if(env.WANGP_MCP_TOKEN)headers.authorization="Bearer "+env.WANGP_MCP_TOKEN;
+ if(sessionId)headers["mcp-session-id"]=sessionId;
+ const id=notification?undefined:crypto.randomUUID();
+ const body:any={jsonrpc:"2.0",method,params};if(id)body.id=id;
+ const response=await fetch(wangpEndpoint(env),{method:"POST",headers,signal:AbortSignal.timeout(30000),body:JSON.stringify(body)});
+ const nextSession=response.headers.get("mcp-session-id")||sessionId;
+ const raw=await response.text();
+ if(!response.ok)throw new Error("WanGP MCP returned HTTP "+response.status+": "+raw.slice(0,220));
+ if(notification)return {packet:{},sessionId:nextSession};
+ const packet=parseMcpPacket(raw);
+ if(packet.error)throw new Error(packet.error.message||"WanGP MCP request failed.");
+ return {packet,sessionId:nextSession};
+}
+function unwrapWangpTool(packet:any):any{
+ const result=packet?.result||{};
+ if(result.isError)throw new Error((result.content||[]).map((x:any)=>x.text||"").join("\n")||"WanGP generation failed.");
+ if(result.structuredContent!==undefined)return result.structuredContent;
+ const textParts=(result.content||[]).filter((x:any)=>x.type==="text").map((x:any)=>x.text||"");
+ if(!textParts.length)return result;
+ const text=textParts.join("\n").trim();
+ try{return JSON.parse(text)}catch{return {text}}
+}
+async function wangpTool(env:Env,sessionId:string|null,name:string,args:any):Promise<WangpCallResult>{
+ let sid=sessionId;
+ if(!sid){
+  const init=await wangpRpc(env,null,"initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"Aether AI",version:"0.2.0"}});
+  sid=init.sessionId;
+  await wangpRpc(env,sid,"notifications/initialized",{},true);
+ }
+ const call=await wangpRpc(env,sid,"tools/call",{name,arguments:args});
+ return {data:unwrapWangpTool(call.packet),sessionId:call.sessionId};
+}
+async function startWangpVideo(env:Env,job:any):Promise<any>{
+ const settings:any={prompt:job.prompt,duration_seconds:job.seconds,force_fps:24};
+ if(env.WANGP_VIDEO_MODEL_TYPE)settings.model_type=env.WANGP_VIDEO_MODEL_TYPE;
+ else settings.template="gen_video";
+ const call=await wangpTool(env,null,"wangp_generate",{settings,wait:false});
+ const data=call.data||{};
+ const jobId=data.job_id||data.id||data.job?.job_id;
+ if(!jobId)throw new Error("WanGP accepted no job ID. Check that its MCP server exposes wangp_generate.");
+ return {...job,wangp_session_id:call.sessionId,wangp_job_id:String(jobId),status:"running",progress:0,provider:"WanGP",updatedAt:Date.now()};
+}
+async function pollWangpVideo(env:Env,job:any):Promise<any>{
+ const call=await wangpTool(env,job.wangp_session_id||null,"wangp_session",{action:"get_job",arguments:{job_id:job.wangp_job_id,event_limit:0}});
+ const data=call.data||{},result=data.result||data.job?.result||{};
+ const status=String(data.status||data.job?.status||"running").toLowerCase();
+ job.wangp_session_id=call.sessionId;job.progress=Number(data.progress?.progress??data.progress??0)||0;job.updatedAt=Date.now();
+ if(["error","failed","interrupted","cancelled"].includes(status))throw new Error(result.errors?.map((x:any)=>x.message).join("; ")||data.error||"WanGP generation failed.");
+ if(["done","completed","success"].includes(status)||(result&&result.success===true)){
+  const items=result.gallery_items||data.gallery_items||[];
+  const videoItem=items.find((x:any)=>String(x.media_type||x.type||x.mime_type||"").toLowerCase().includes("video")||String(x.filename||x.name||"").toLowerCase().endsWith(".mp4"))||items[0];
+  let url=data.url||result.url||null;
+  if(!url&&videoItem?.media_id){
+   const download=await wangpTool(env,job.wangp_session_id,"wangp_create_gallery_download",{media_id:videoItem.media_id});
+   const d=download.data||{};const candidate=d.download_url||d.url||d.href;
+   if(candidate)url=new URL(candidate,wangpEndpoint(env)).toString();
+  }
+  job.status="completed";job.url=url;job.result_summary=result.success===false?"WanGP returned a partial result.":"Rendered with WanGP.";job.completedAt=Date.now();
+  if(!url)job.error="WanGP finished the render, but did not return a downloadable Gallery URL. Open the WanGP Gallery to retrieve the output.";
+  return job;
+ }
+ job.status="running";return job;
+}
+
 export default {async fetch(request:Request,env:Env):Promise<Response>{
  const url=new URL(request.url);
  if(url.pathname==="/api/health")return json({ok:true,mode:[env.AGNES_API_KEY,env.GEMINI_API_KEY,env.GROQ_API_KEY,env.OPENAI_API_KEY,env.ANTHROPIC_API_KEY,env.GROK_API_KEY,env.AETHER_GATEWAY_KEY].some(Boolean)?"live":"demo"});
@@ -101,6 +176,10 @@ export class BackgroundJob {
     await this.state.storage.put("job",{...job,status:"completed",result,updatedAt:Date.now(),completedAt:Date.now()});return;
    }
    if(job.type==="video"){
+    if(job.engine==="wangp"){
+     if(!job.wangp_job_id){const started=await startWangpVideo(this.env,job);await this.state.storage.put("job",started);await this.state.storage.setAlarm(Date.now()+5000);return}
+     const updated=await pollWangpVideo(this.env,job);await this.state.storage.put("job",updated);if(updated.status==="running")await this.state.storage.setAlarm(Date.now()+5000);return;
+    }
     if(!job.video_id){
      const r=await fetch("https://apihub.agnes-ai.com/v1/videos",{method:"POST",headers:{"authorization":"Bearer "+this.env.AGNES_API_KEY,"content-type":"application/json"},signal:AbortSignal.timeout(30000),body:JSON.stringify({model:"agnes-video-2.5-flash",prompt:job.prompt,seconds:String(job.seconds),mode:"text",size:"720P",aspect_ratio:job.aspect_ratio,n:1})});
      const d:any=await readAgnesResponse(r);

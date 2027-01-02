@@ -8,7 +8,7 @@ async function readAgnesResponse(response:Response):Promise<any>{
  let data:any=null;
  try{data=JSON.parse(raw)}catch{
   const detail=raw.trim().slice(0,240)||"empty response";
-  if(response.status===1015||/error code:\\s*1015/i.test(detail))throw new Error("Agnes/Cloudflare rate limit (1015). The provider returned a non-JSON response.");
+  if(response.status===1015||/error code:\s*1015/i.test(detail))throw new Error("Agnes/Cloudflare rate limit (1015). The provider returned a non-JSON response.");
   throw new Error("Agnes returned a non-JSON response (HTTP "+response.status+"): "+detail);
  }
  if(!response.ok)throw new Error(data?.error?.message||data?.detail||data?.message||("Agnes returned HTTP "+response.status));
